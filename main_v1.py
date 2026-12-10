@@ -87,11 +87,7 @@ while True:
     try:
         llm_response = call_llm(payload)
 
-        print("TOOL CALLS llm_response:", json.dumps(llm_response, indent=2))
-
         tool_calls = llm_response["message"].get("tool_calls", [])
-
-        print("TOOL CALLS:", json.dumps(tool_calls, indent=2))
 
         if tool_calls:
             for tool_call in tool_calls:
