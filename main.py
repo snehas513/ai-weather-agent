@@ -8,7 +8,9 @@ def main():
         "conversation_history": [],
         "tool_result_history": [],
         "plan": {},
-        "execution_results": {}
+        "execution_results": {},
+        "planning_error": False,
+        "execution_error": False
     }
 
     while True:

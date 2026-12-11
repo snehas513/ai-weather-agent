@@ -1,12 +1,73 @@
 from tools import get_weather_by_city, calculator, convert_temperature
+import time
+import random
+from exceptions import TransientToolError, ExecutionTimeoutError
 
-calculator_argument_types = {
-    "a": (int, float),
-    "b": (int, float),
-    "operation": str
+
+tool_argument_schemas = {
+    "calculator": {
+        "expected_types": {
+            "a": (int, float),
+            "b": (int, float),
+            "operation": str
+        },
+        "allowed_values": {
+            "operation": ["add", "subtract", "multiply", "divide"]
+        }
+    },
+    "convert_temperature": {
+        "expected_types": {
+            "value": (int, float),
+            "from_unit": str,
+            "to_unit": str
+        },
+        "allowed_values": {
+            "from_unit": ["celsius", "fahrenheit", "kelvin"],
+            "to_unit": ["celsius", "fahrenheit", "kelvin"]
+        },
+        "normalization": {
+            "from_unit": {
+                "c": "celsius",
+                "celsius": "celsius",
+                "f": "fahrenheit",
+                "fahrenheit": "fahrenheit",
+                "k": "kelvin",
+                "kelvin": "kelvin"
+            },
+            "to_unit": {
+                "c": "celsius",
+                "celsius": "celsius",
+                "f": "fahrenheit",
+                "fahrenheit": "fahrenheit",
+                "k": "kelvin",
+                "kelvin": "kelvin"
+            }
+        }
+    },
+    "get_weather_by_city": {
+        "expected_types": {
+            "city": str
+        }
+    }
 }
 
-def validate_arguments(arguments, expected_types):
+def normalize_arguments(arguments, tool_name, tool_argument_schemas):
+    normalization = tool_argument_schemas[tool_name].get("normalization", {})
+
+    normalized = {}
+    
+    for key, value in arguments.items():
+        if key in normalization.keys():
+            normalized[key] = normalization[key].get(value.lower(), value)
+        else:
+            normalized[key] = value
+
+    return normalized
+
+def validate_arguments(arguments, tool_name, tool_argument_schemas):
+    expected_types = tool_argument_schemas[tool_name].get("expected_types", {})
+    allowed_values = tool_argument_schemas[tool_name].get("allowed_values", {})
+
     for key, expected_type in expected_types.items():
         if key not in arguments:
             raise ValueError(f"Missing argument: {key}")
@@ -17,6 +78,9 @@ def validate_arguments(arguments, expected_types):
             raise ValueError(
                 f"Invalid argument '{key}': expected {expected_type}"
             )
+
+        if key in allowed_values and arguments[key] not in allowed_values[key]:
+            raise ValueError(f"Invalid value for argument '{key}': {arguments[key]}")
 
     return True
 
@@ -39,35 +103,82 @@ def resolve_arguments(arguments, results):
 
     return resolved
 
-def execute_step(step, results):
+def execute_step(step, results, deadline):    
     step_id = step["id"]
     tool_name = step["tool"]
     arguments = step["arguments"]
 
     resolved_arguments = resolve_arguments(arguments, results)
-    
-    if tool_name == "get_weather_by_city":
-        result = get_weather_by_city(**resolved_arguments)
 
-    elif tool_name == "calculator":
-        validate_arguments(resolved_arguments, calculator_argument_types)
-
-        result = calculator(**resolved_arguments)
-
-    elif tool_name == "convert_temperature":
-        result = convert_temperature(**resolved_arguments)
-
-    else:
+    if tool_name not in tool_argument_schemas:
         raise ValueError(f"Unknown tool: {tool_name}")
+    
+    normalized_arguments = normalize_arguments(resolved_arguments, tool_name, tool_argument_schemas)
 
+    validate_arguments(normalized_arguments, tool_name, tool_argument_schemas)
+
+    max_retries = 2
+    
+    for attempt in range(max_retries + 1):
+
+        try:
+            if tool_name == "get_weather_by_city":
+                result = get_weather_by_city(**normalized_arguments, deadline=deadline)
+
+            elif tool_name == "calculator":
+                result = calculator(**normalized_arguments)
+
+            elif tool_name == "convert_temperature":
+                result = convert_temperature(**normalized_arguments)
+
+            else:
+                raise ValueError(f"Unknown tool: {tool_name}")
+
+            if not result["success"]:
+                raise ValueError(result["error"])
+
+            break  # Exit retry loop after success
+
+        except TransientToolError as error:
+            print(f"Step execution failed: {error}")
+
+            if attempt == max_retries:
+                raise
+
+            delay = random.uniform(0, 2 * (2 ** attempt)) # Exception block using full jitter.
+            time.sleep(delay) 
+    
     results[step_id] = result
-
     return result
 
-def execute_plan(steps):
+def execute_plan(steps, timeout=60):
     results = {}
+    deadline = time.monotonic() + timeout
 
     for step in steps:
-        execute_step(step, results)
+        try:
+            remaining = deadline - time.monotonic()
 
-    return results
+            if remaining <= 0:
+                raise ExecutionTimeoutError("Execution deadline exceeded")
+
+            execute_step(step, results, deadline)
+            remaining = deadline - time.monotonic()
+
+            if remaining <= 0:
+                raise ExecutionTimeoutError("Execution deadline exceeded")
+
+        except Exception as e:
+            print(f"Plan execution failed: {e}")
+
+            return {
+                "success": False,
+                "error": str(e),
+                "failed_step": step["id"],
+                "results": results
+            }
+
+    return {
+        "success": True,
+        "results": results
+    }

@@ -7,3 +7,4 @@ class AgentState(TypedDict):
     plan: dict
     execution_results: dict
     planning_error: bool
+    execution_error: bool

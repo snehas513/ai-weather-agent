@@ -41,7 +41,25 @@ def execution_node(state: AgentState):
     if state["planning_error"] or plan.get("unsupported"):
         return {}
 
-    results = execute_plan(plan["steps"])
+    try:
+        execution = execute_plan(plan["steps"])
+
+        if not execution["success"]:
+            return {
+                "execution_results": execution,
+                "execution_error": True
+            }
+
+        results = execution["results"]
+
+    except ValueError as e:
+        return {
+            "execution_results": {
+                "success": False,
+                "error": str(e)
+            },
+            "execution_error": True
+        }
 
     tool_result_history = state["tool_result_history"].copy()
 
@@ -57,9 +75,10 @@ def execution_node(state: AgentState):
 
     return {
         "tool_result_history": tool_result_history,
-        "execution_results": results
+        "execution_results": results,
+        "execution_error": False
     }
-
+    
 def response_node(state: AgentState):
     conversation_history = state["conversation_history"].copy()
 
@@ -70,6 +89,9 @@ def response_node(state: AgentState):
 
     elif plan.get("unsupported"):
         answer = "Sorry, I cannot handle that request yet."
+
+    elif state["execution_error"]:
+        answer = "Sorry, I couldn't complete your request. Please try again."
 
     else:
         answer = generate_final_response(

@@ -21,7 +21,10 @@ calculator_tool = {
     "type": "function",
     "function": {
         "name": "calculator",
-        "description": "Perform basic arithmetic calculations",
+        "description": (
+            "Perform addition, subtraction, multiplication, and division. "
+            "Does not support exponentiation or other arithmetic operations."
+        ),
         "parameters": {
             "type": "object",
             "properties": {

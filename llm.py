@@ -51,6 +51,17 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
 
     Never invent a calculation or tool operation to fill the plan.
 
+    Before generating a calculator step, verify that the requested
+    arithmetic operation is supported by the calculator tool.
+
+    Supported operations are: add, subtract, multiply, divide.
+
+    Never substitute an unsupported operation with a different
+    supported operation.
+
+    If the requested operation is unsupported, return:
+    {{"steps": [], "unsupported": true}}
+
     1. Use only the available tools.
     2. Use exact tool names and argument names from their definitions.
     3. Each step must contain:

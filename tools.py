@@ -1,20 +1,32 @@
 import json
 import urllib.request
+from urllib.error import HTTPError
+from exceptions import TransientToolError, PermanentToolError, ExecutionTimeoutError
+import time
 
-def get_coordinates(city):
+def get_coordinates(city, timeout=30):
     if not city.strip():
         return {"success": False, "error": "City is missing"}
 
     url = f"https://geocoding-api.open-meteo.com/v1/search?name={city}&count=1&language=en&format=json"
 
-    with urllib.request.urlopen(url, timeout=30) as response:
-        data = json.loads(response.read())
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            data = json.loads(response.read())
+
+    except HTTPError as e:
+        if e.code in (408, 429) or 500 <= e.code < 600:
+            raise TransientToolError(str(e)) from e
+        else:
+            raise PermanentToolError(str(e)) from e
+        
+    except (TimeoutError, urllib.error.URLError) as error:
+        raise TransientToolError(str(error)) from error
 
     if not data.get("results"):
         return {"success": False, "error": "City not found"}
 
     city_data = data["results"][0]
-
     return {
         "success": True,
         "city": city_data["name"],
@@ -22,11 +34,22 @@ def get_coordinates(city):
         "longitude": city_data["longitude"]
     }
 
-def get_weather(latitude, longitude):
+def get_weather(latitude, longitude, timeout=30):
     url = f"https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m&timezone=auto"
 
-    with urllib.request.urlopen(url, timeout=30) as response:
-        data = json.loads(response.read())
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            data = json.loads(response.read())
+
+    except HTTPError as e:
+        if e.code in (408, 429) or 500 <= e.code < 600:
+            raise TransientToolError(str(e)) from e
+        else:
+            raise PermanentToolError(str(e)) from e
+            
+    except (TimeoutError, urllib.error.URLError) as error:
+        raise TransientToolError(str(error)) from error
+    
 
     if "current" not in data:
         return {"success": False, "error": "Weather data not found"}
@@ -50,13 +73,24 @@ def get_weather(latitude, longitude):
         }
     }
 
-def get_weather_by_city(city):
-    coordinates = get_coordinates(city)
+def get_weather_by_city(city, deadline):
+    remaining = deadline - time.monotonic()
+
+    if remaining <= 0:
+        raise ExecutionTimeoutError("Execution deadline exceeded")
+
+    coordinates = get_coordinates(city, timeout=remaining)
 
     if coordinates["success"]:
+        remaining = deadline - time.monotonic()
+
+        if remaining <= 0:
+            raise ExecutionTimeoutError("Execution deadline exceeded")
+
         weather = get_weather(
             coordinates["latitude"],
-            coordinates["longitude"]
+            coordinates["longitude"],
+            timeout=remaining
         )
         weather["city"] = coordinates["city"]
         return weather
@@ -68,15 +102,15 @@ def calculator(a, b, operation):
         return {"success": False, "error": "Invalid arguments: a and b must be numbers"}
     
     if operation == "add":
-        return a + b
+        return {"success": True, "result": a + b}
     elif operation == "subtract":
-        return a - b
+        return {"success": True, "result": a - b}
     elif operation == "multiply":
-        return a * b
+        return {"success": True, "result": a * b}
     elif operation == "divide":
         if b == 0:
             return {"success": False, "error": "Cannot divide by zero"}
-        return a / b
+        return {"success": True, "result": a / b}
     else:
         return {"success": False, "error": "Unsupported operation"}
 
@@ -96,18 +130,21 @@ def convert_temperature(value, from_unit, to_unit):
 
     if from_unit == "celsius" and to_unit == "fahrenheit":
         return {
+            "success": True,
             "value": (value * 9/5) + 32,
             "unit": "fahrenheit"
         }
 
     elif from_unit == "fahrenheit" and to_unit == "celsius":
         return {
+            "success": True,
             "value": (value - 32) * 5/9,
             "unit": "celsius"
         }
 
     elif from_unit == to_unit and from_unit in ["celsius", "fahrenheit"]:
         return {
+            "success": True,
             "value": value,
             "unit": to_unit
         }
