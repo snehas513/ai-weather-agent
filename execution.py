@@ -1,8 +1,8 @@
 from tools import get_weather_by_city, calculator, convert_temperature
 import time
 import random
-from exceptions import TransientToolError, ExecutionTimeoutError
-
+from exceptions import TransientToolError, ExecutionTimeoutError, CircuitOpenError
+from circuit_registry import circuit_breakers
 
 tool_argument_schemas = {
     "calculator": {
@@ -116,7 +116,11 @@ def execute_step(step, results, deadline):
     normalized_arguments = normalize_arguments(resolved_arguments, tool_name, tool_argument_schemas)
 
     validate_arguments(normalized_arguments, tool_name, tool_argument_schemas)
+    breaker = circuit_breakers.get(tool_name)
 
+    if breaker and not breaker.allow_request():
+        raise CircuitOpenError("Circuit is OPEN. Request rejected.")
+    
     max_retries = 2
     
     for attempt in range(max_retries + 1):
@@ -137,17 +141,27 @@ def execute_step(step, results, deadline):
             if not result["success"]:
                 raise ValueError(result["error"])
 
+            if breaker:
+                breaker.record_success()
+
             break  # Exit retry loop after success
 
         except TransientToolError as error:
             print(f"Step execution failed: {error}")
 
             if attempt == max_retries:
+                if breaker:
+                    breaker.record_failure()
                 raise
 
             delay = random.uniform(0, 2 * (2 ** attempt)) # Exception block using full jitter.
-            time.sleep(delay) 
-    
+            time.sleep(delay)
+
+        except Exception:
+            if breaker:
+                breaker.record_test_failure()
+            raise
+            
     results[step_id] = result
     return result
 

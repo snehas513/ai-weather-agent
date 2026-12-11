@@ -1,5 +1,6 @@
 import json
 import urllib.request
+import urllib.error
 from urllib.error import HTTPError
 from exceptions import TransientToolError, PermanentToolError, ExecutionTimeoutError
 import time
