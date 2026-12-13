@@ -1,5 +1,6 @@
 from enum import Enum
 import time
+import threading
 
 class CircuitState(Enum):
     CLOSED = "closed"
@@ -17,49 +18,66 @@ class CircuitBreaker:
 
         self.half_open_request_in_progress = False
 
+        self.lock = threading.Lock()
+
+    def get_state(self):
+        with self.lock:
+            return self.state
+
     def open_circuit(self):
+        with self.lock:
+            self._open_circuit()
+
+    def _open_circuit(self):
         self.state = CircuitState.OPEN
         self.opened_at = time.monotonic()
         self.half_open_request_in_progress = False
 
     def allow_request(self):
-        if self.state == CircuitState.OPEN:
-            elapsed = time.monotonic() - self.opened_at
+        with self.lock:
 
-            if elapsed >= self.recovery_timeout:
-                self.state = CircuitState.HALF_OPEN
-                self.half_open_request_in_progress = True
-                return True
+            if self.state == CircuitState.OPEN:
+                elapsed = time.monotonic() - self.opened_at
 
-            return False
+                if elapsed >= self.recovery_timeout:
+                    self.state = CircuitState.HALF_OPEN
+                    self.half_open_request_in_progress = True
+                    return True
 
-        if self.state == CircuitState.HALF_OPEN:
-            if self.half_open_request_in_progress:
                 return False
 
-            self.half_open_request_in_progress = True
+            elif self.state == CircuitState.HALF_OPEN:
+                if self.half_open_request_in_progress:
+                    return False
+
+                self.half_open_request_in_progress = True
 
         return True
-
+    
     def record_success(self):
-        self.failure_count = 0
+        with self.lock:
+            self.failure_count = 0
 
-        if self.state == CircuitState.HALF_OPEN:
-            self.state = CircuitState.CLOSED
-            self.half_open_request_in_progress = False
-            self.opened_at = None
+            if self.state == CircuitState.HALF_OPEN:
+                self.state = CircuitState.CLOSED
+                self.half_open_request_in_progress = False
+                self.opened_at = None
 
     def record_failure(self):
-        if self.state == CircuitState.CLOSED:
-            
-            self.failure_count += 1
+        with self.lock:
+            if self.state == CircuitState.CLOSED:
+                
+                self.failure_count += 1
 
-            if self.failure_count >= self.failure_threshold:
-                self.open_circuit()
+                if self.failure_count >= self.failure_threshold:
+                    self._open_circuit()
 
-        if self.state == CircuitState.HALF_OPEN:
-            self.open_circuit()        
+            elif self.state == CircuitState.HALF_OPEN:
+                self._open_circuit()
+
+            return self.state == CircuitState.OPEN        
 
     def record_test_failure(self):
-        if self.state == CircuitState.HALF_OPEN:
-            self.open_circuit()
+        with self.lock:
+            if self.state == CircuitState.HALF_OPEN:
+                self._open_circuit()

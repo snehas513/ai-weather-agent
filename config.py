@@ -1,0 +1,32 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+CIRCUIT_BREAKER_FAILURE_MODE = os.getenv(
+    "CIRCUIT_BREAKER_FAILURE_MODE", "attempt"
+)
+
+CIRCUIT_BREAKER_FAILURE_THRESHOLD = int(
+    os.getenv("CIRCUIT_BREAKER_FAILURE_THRESHOLD", "3")
+)
+
+CIRCUIT_BREAKER_RECOVERY_TIMEOUT = int(
+    os.getenv("CIRCUIT_BREAKER_RECOVERY_TIMEOUT", "30")
+)
+
+MAX_RETRIES = int(os.getenv("MAX_RETRIES", "2"))
+
+if CIRCUIT_BREAKER_FAILURE_MODE not in ("attempt", "execution"):
+    raise ValueError(
+        "CIRCUIT_BREAKER_FAILURE_MODE must be 'attempt' or 'execution'"
+    )
+
+if CIRCUIT_BREAKER_FAILURE_THRESHOLD <= 0:
+    raise ValueError("CIRCUIT_BREAKER_FAILURE_THRESHOLD must be greater than 0")
+
+if CIRCUIT_BREAKER_RECOVERY_TIMEOUT <= 0:
+    raise ValueError("CIRCUIT_BREAKER_RECOVERY_TIMEOUT must be greater than 0")
+
+if MAX_RETRIES < 0:
+    raise ValueError("MAX_RETRIES cannot be negative")

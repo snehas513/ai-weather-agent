@@ -3,6 +3,8 @@ import time
 import random
 from exceptions import TransientToolError, ExecutionTimeoutError, CircuitOpenError
 from circuit_registry import circuit_breakers
+from circuit_breaker import CircuitState
+from config import CIRCUIT_BREAKER_FAILURE_MODE, MAX_RETRIES
 
 tool_argument_schemas = {
     "calculator": {
@@ -120,11 +122,29 @@ def execute_step(step, results, deadline):
 
     if breaker and not breaker.allow_request():
         raise CircuitOpenError("Circuit is OPEN. Request rejected.")
-    
-    max_retries = 2
+
+    is_half_open_probe = (
+        breaker is not None and breaker.get_state() == CircuitState.HALF_OPEN
+    )
+        
+    max_retries = MAX_RETRIES
     
     for attempt in range(max_retries + 1):
 
+        remaining = deadline - time.monotonic()
+        
+        if remaining <= 0:
+            if is_half_open_probe:
+                breaker.record_failure()
+            elif (
+                breaker
+                and attempt > 0
+                and CIRCUIT_BREAKER_FAILURE_MODE == "execution"
+            ):
+                breaker.record_failure()
+
+            raise ExecutionTimeoutError("Execution deadline exceeded")
+               
         try:
             if tool_name == "get_weather_by_city":
                 result = get_weather_by_city(**normalized_arguments, deadline=deadline)
@@ -149,16 +169,44 @@ def execute_step(step, results, deadline):
         except TransientToolError as error:
             print(f"Step execution failed: {error}")
 
+            if breaker:
+                if is_half_open_probe:
+                    breaker.record_failure()
+                    raise
+
+                if CIRCUIT_BREAKER_FAILURE_MODE == "attempt":
+                    circuit_opened = breaker.record_failure()
+
+                    if circuit_opened:
+                        raise CircuitOpenError(
+                            "Circuit opened after reaching failure threshold."
+                        ) from error
+
             if attempt == max_retries:
-                if breaker:
+                if breaker and CIRCUIT_BREAKER_FAILURE_MODE == "execution":
                     breaker.record_failure()
                 raise
 
+            remaining = deadline - time.monotonic()
+
+            if remaining <= 0:
+                if breaker and CIRCUIT_BREAKER_FAILURE_MODE == "execution":
+                    breaker.record_failure()
+                
+                raise ExecutionTimeoutError("Execution deadline exceeded")
+            
             delay = random.uniform(0, 2 * (2 ** attempt)) # Exception block using full jitter.
+
+            if delay >= remaining:
+                if breaker and CIRCUIT_BREAKER_FAILURE_MODE == "execution":
+                    breaker.record_failure()
+
+                raise ExecutionTimeoutError("Execution deadline exceeded")
+            
             time.sleep(delay)
 
         except Exception:
-            if breaker:
+            if is_half_open_probe:
                 breaker.record_test_failure()
             raise
             
