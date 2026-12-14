@@ -2,14 +2,31 @@ import threading
 import time
 
 from circuit_registry import circuit_breakers
-from exceptions import ExecutionTimeoutError, TransientToolError, CircuitOpenError
+from exceptions import ExecutionTimeoutError, TransientToolError
 from execution import execute_step
 from circuit_breaker import CircuitState
-import execution
-
+import pytest
+from unittest.mock import patch
 
 breaker = circuit_breakers["get_weather_by_city"]
-breaker.recovery_timeout = 1
+
+@pytest.fixture(autouse=True)
+def reset_breaker():
+    original_recovery_timeout = breaker.recovery_timeout
+
+    breaker.state = CircuitState.CLOSED
+    breaker.failure_count = 0
+    breaker.opened_at = None
+    breaker.half_open_request_in_progress = False
+    breaker.recovery_timeout = 1
+
+    yield
+
+    breaker.state = CircuitState.CLOSED
+    breaker.failure_count = 0
+    breaker.opened_at = None
+    breaker.half_open_request_in_progress = False
+    breaker.recovery_timeout = original_recovery_timeout
 
 step = {
     "id": "step_1",
@@ -19,32 +36,17 @@ step = {
     }
 }
 
-
-def print_breaker_state():
-    print(f"Circuit state: {breaker.state}")
-    print(f"Failure count: {breaker.failure_count}")
-    print(
-        f"Half-open request in progress: "
-        f"{breaker.half_open_request_in_progress}"
-    )
-
-
 def test_concurrent_requests():
-    print("\n=== Test 1: Concurrent HALF_OPEN requests ===")
-
     breaker.open_circuit()
     time.sleep(breaker.recovery_timeout + 0.1)
 
-    def make_request(name):
-        allowed = breaker.allow_request()
-        print(f"{name}: Request allowed = {allowed}")
+    results = []
 
-    thread_a = threading.Thread(
-        target=make_request, args=("Request A",)
-    )
-    thread_b = threading.Thread(
-        target=make_request, args=("Request B",)
-    )
+    def make_request():
+        results.append(breaker.allow_request())
+
+    thread_a = threading.Thread(target=make_request)
+    thread_b = threading.Thread(target=make_request)
 
     thread_a.start()
     thread_b.start()
@@ -52,71 +54,52 @@ def test_concurrent_requests():
     thread_a.join()
     thread_b.join()
 
-    print_breaker_state()
-
+    assert results.count(True) == 1
+    assert results.count(False) == 1
+    assert breaker.half_open_request_in_progress is True
 
 def test_expired_deadline():
-    print("\n=== Test 2: Deadline expires in HALF_OPEN ===")
-
     breaker.open_circuit()
-    time.sleep(breaker.recovery_timeout + 0.1)
+    breaker.state = CircuitState.HALF_OPEN
+    breaker.half_open_request_in_progress = False
 
     deadline = time.monotonic() - 1
 
-    try:
+    with pytest.raises(ExecutionTimeoutError):
         execute_step(step, {}, deadline)
-    except ExecutionTimeoutError as error:
-        print(f"Expected exception: {error}")
 
-    print_breaker_state()
-
+    assert breaker.state == CircuitState.OPEN
+    assert breaker.half_open_request_in_progress is False
 
 def test_successful_recovery():
-    print("\n=== Test 3: Successful HALF_OPEN request ===")
-
     breaker.open_circuit()
-    time.sleep(breaker.recovery_timeout + 0.1)
+    breaker.state = CircuitState.HALF_OPEN
+    breaker.half_open_request_in_progress = False
 
-    deadline = time.monotonic() + 60
+    expected_result = {
+        "success": True,
+        "result": {
+            "temperature": {"value": 25, "unit": "°C"}
+        }
+    }
 
-    try:
-        result = execute_step(step, {}, deadline)
-        print(f"Tool result: {result}")
-    except Exception as error:
-        print(f"Tool execution failed: {error}")
+    with patch("execution.get_weather_by_city", return_value=expected_result):
+        result = execute_step(step, {}, time.monotonic() + 60)
 
-    print_breaker_state()
-
-def simulate_transient_failure(**kwargs):
-    raise TransientToolError("Simulated weather service failure")
+    assert result == expected_result
+    assert breaker.state == CircuitState.CLOSED
+    assert breaker.failure_count == 0
+    assert breaker.half_open_request_in_progress is False
 
 def test_consecutive_transient_failures():
-    print("\n=== Test 4: Three consecutive transient failures ===")
+    with patch("execution.time.sleep"):
+        with patch(
+            "execution.get_weather_by_city",
+            side_effect=TransientToolError("Simulated weather service failure")
+        ):
+            for _ in range(3):
+                with pytest.raises(TransientToolError):
+                    execute_step(step, {}, time.monotonic() + 60)
 
-    breaker.state = CircuitState.CLOSED
-    breaker.failure_count = 0
-    breaker.opened_at = None
-
-    for attempt in range(3):
-        try:
-            execute_step(step, {}, time.monotonic() + 60)
-
-        except CircuitOpenError as error:
-          print(f"Call {attempt + 1}: Circuit opened: {error}")
-          break
-
-        except TransientToolError as error:
-            print(f"Call {attempt + 1}: {error}")
-
-        print(f"Failure count: {breaker.failure_count}")
-        print(f"Circuit state: {breaker.state}")
-
-    print_breaker_state()
-
-if __name__ == "__main__":
-    test_concurrent_requests()
-    test_expired_deadline()
-    test_successful_recovery()
-
-    execution.get_weather_by_city = simulate_transient_failure
-    test_consecutive_transient_failures()
+    assert breaker.failure_count == 3
+    assert breaker.state == CircuitState.OPEN

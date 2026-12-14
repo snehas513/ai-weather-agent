@@ -81,6 +81,12 @@ def validate_arguments(arguments, tool_name, tool_argument_schemas):
                 f"Invalid argument '{key}': expected {expected_type}"
             )
 
+        if isinstance(value, bool) and (
+            expected_type is int
+            or (isinstance(expected_type, tuple) and int in expected_type)
+        ):
+            raise ValueError(f"Invalid argument '{key}': boolean is not allowed")
+
         if key in allowed_values and arguments[key] not in allowed_values[key]:
             raise ValueError(f"Invalid value for argument '{key}': {arguments[key]}")
 
@@ -93,7 +99,7 @@ def resolve_argument(value, results):
         if step_id not in results:
             raise ValueError(f"Step result not available: {step_id}")
 
-        return results[step_id]
+        return results[step_id]["result"]
 
     return value
 
