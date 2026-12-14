@@ -3,19 +3,28 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+def get_int_env(name, default):
+    value = os.getenv(name, str(default))
+    try:
+        return int(value)
+    except ValueError:
+        raise ValueError(
+            f"Invalid value for {name}: expected an integer, got '{value}'"
+        )
+
 CIRCUIT_BREAKER_FAILURE_MODE = os.getenv(
     "CIRCUIT_BREAKER_FAILURE_MODE", "attempt"
 )
 
-CIRCUIT_BREAKER_FAILURE_THRESHOLD = int(
-    os.getenv("CIRCUIT_BREAKER_FAILURE_THRESHOLD", "3")
+CIRCUIT_BREAKER_FAILURE_THRESHOLD = get_int_env(
+    "CIRCUIT_BREAKER_FAILURE_THRESHOLD", 3
 )
 
-CIRCUIT_BREAKER_RECOVERY_TIMEOUT = int(
-    os.getenv("CIRCUIT_BREAKER_RECOVERY_TIMEOUT", "30")
+CIRCUIT_BREAKER_RECOVERY_TIMEOUT = get_int_env(
+    "CIRCUIT_BREAKER_RECOVERY_TIMEOUT", 30
 )
 
-MAX_RETRIES = int(os.getenv("MAX_RETRIES", "2"))
+MAX_RETRIES = get_int_env("MAX_RETRIES", 2)
 
 if CIRCUIT_BREAKER_FAILURE_MODE not in ("attempt", "execution"):
     raise ValueError(

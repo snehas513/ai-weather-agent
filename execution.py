@@ -5,6 +5,9 @@ from exceptions import TransientToolError, ExecutionTimeoutError, CircuitOpenErr
 from circuit_registry import circuit_breakers
 from circuit_breaker import CircuitState
 from config import CIRCUIT_BREAKER_FAILURE_MODE, MAX_RETRIES
+import logging
+
+logger = logging.getLogger(__name__)
 
 tool_argument_schemas = {
     "calculator": {
@@ -173,7 +176,7 @@ def execute_step(step, results, deadline):
             break  # Exit retry loop after success
 
         except TransientToolError as error:
-            print(f"Step execution failed: {error}")
+            logger.warning("Step execution failed: %s", error)
 
             if breaker:
                 if is_half_open_probe:
@@ -237,7 +240,7 @@ def execute_plan(steps, timeout=60):
                 raise ExecutionTimeoutError("Execution deadline exceeded")
 
         except Exception as e:
-            print(f"Plan execution failed: {e}")
+            logger.error("Plan execution failed: %s", e)
 
             return {
                 "success": False,

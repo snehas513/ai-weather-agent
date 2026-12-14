@@ -1,5 +1,12 @@
-from graph import build_graph
+import logging
 
+logging.basicConfig(
+    level=logging.DEBUG,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S"
+)
+
+from graph import build_graph
 
 def main():
     agent = build_graph()

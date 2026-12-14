@@ -2,14 +2,16 @@ from state import AgentState
 from llm import generate_final_response
 from planning import generate_validated_plan
 from execution import execute_plan
+import logging
 
+logger = logging.getLogger(__name__)
 
 def planner_node(state: AgentState):
     conversation_history = state["conversation_history"]
     tool_result_history = state["tool_result_history"]
     user_input = conversation_history[-1]["content"]
 
-    print(f'planner_node: {state} \n')
+    logger.debug("Planner node state: %s", state)
 
     try:
         plan = generate_validated_plan(
@@ -18,7 +20,9 @@ def planner_node(state: AgentState):
             tool_result_history
         )
 
-    except ValueError:
+    except ValueError as e:
+        logger.warning("Planner failed: %s", e)
+
         return {
             "plan": {
                 "steps": [],
@@ -36,7 +40,7 @@ def planner_node(state: AgentState):
 def execution_node(state: AgentState):
     plan = state["plan"]
 
-    print(f'execution_node: {state} \n')
+    logger.debug("Execution node state: %s", state)
 
     if state["planning_error"] or plan.get("unsupported"):
         return {}
@@ -53,6 +57,8 @@ def execution_node(state: AgentState):
         results = execution["results"]
 
     except ValueError as e:
+        logger.warning("Execution failed: %s", e)
+
         return {
             "execution_results": {
                 "success": False,

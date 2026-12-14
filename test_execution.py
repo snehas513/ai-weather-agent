@@ -550,7 +550,7 @@ def test_execute_plan_timeout_during_step():
             }
 
             result = execute_plan(steps, timeout=10)
-            print(result)
+            
             assert result["success"] is False
             assert result["error"] == "Execution deadline exceeded"
             assert result["failed_step"] == "step_1"

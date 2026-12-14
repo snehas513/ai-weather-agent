@@ -30,6 +30,9 @@ def get_coordinates(city, timeout=30):
     except (TimeoutError, urllib.error.URLError) as error:
         raise TransientToolError(str(error)) from error
 
+    except json.JSONDecodeError as error:
+        raise TransientToolError(str(error)) from error
+
     if not data.get("results"):
         return {"success": False, "error": "City not found"}
 
@@ -59,6 +62,9 @@ def get_weather(latitude, longitude, timeout=30):
     except (TimeoutError, urllib.error.URLError) as error:
         raise TransientToolError(str(error)) from error
 
+    except json.JSONDecodeError as error:
+        raise TransientToolError(str(error)) from error
+    
     if "current" not in data:
         return {"success": False, "error": "Weather data not found"}
 

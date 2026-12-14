@@ -1,5 +1,7 @@
 from llm import generate_execution_plan, correct_execution_plan, classify_intent
+import logging
 
+logger = logging.getLogger(__name__)
 
 def validate_plan_structure(plan):
     if not isinstance(plan, dict):
@@ -71,7 +73,7 @@ def generate_validated_plan(user_input, conversation_history, tool_result_histor
             return plan
 
         except ValueError as error:
-            print(f"Plan validation failed: {error}")
+            logger.warning("Plan validation failed: %s", error)
 
             if attempt == max_retries:
                 raise

@@ -193,6 +193,7 @@ ai-weather-agent/
 ├── schemas.py
 ├── execution.py
 ├── tools.py
+├── config.py
 │
 ├── state.py
 ├── nodes.py
@@ -202,7 +203,16 @@ ai-weather-agent/
 ├── circuit_breaker.py
 ├── circuit_registry.py
 │
+├── test_tools.py
+├── test_circuit_breaker.py
+├── test_execution.py
+├── test_planning.py
+├── test_agent.py
+├── test_config.py
+├── test_llm.py
+│
 ├── requirements.txt
+├── requirements-dev.txt
 └── README.md
 ```
 
@@ -222,6 +232,8 @@ ai-weather-agent/
 | `exceptions.py` | Custom execution exceptions |
 | `circuit_breaker.py` | Circuit breaker state and transition logic |
 | `circuit_registry.py` | Registry of circuit breakers assigned to tools |
+| `config.py` | Environment variables and application configuration |
+| `test_*.py` | Automated tests for tools, execution, planning, configuration, and agent workflows |
 
 ## Prerequisites
 
@@ -251,10 +263,22 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-Install dependencies:
+Install runtime dependencies:
 
 ```bash
 pip install -r requirements.txt
+```
+
+Install development dependencies:
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+Run tests:
+
+```bash
+pytest
 ```
 
 Make sure Ollama is running before starting the agent.
@@ -275,6 +299,26 @@ Run Version 3 (current implementation):
 
 ```bash
 python main.py
+```
+
+## Configuration
+
+The agent supports the following environment variables, which can be configured in a `.env` file:
+
+| Variable | Default | Description |
+|---|---|---|
+| `CIRCUIT_BREAKER_FAILURE_MODE` | `attempt` | Determines when circuit-breaker failures are counted. Accepts `attempt` or `execution`. |
+| `CIRCUIT_BREAKER_FAILURE_THRESHOLD` | `3` | Number of failures required to open the circuit. |
+| `CIRCUIT_BREAKER_RECOVERY_TIMEOUT` | `30` | Time in seconds before an OPEN circuit transitions to HALF_OPEN. |
+| `MAX_RETRIES` | `2` | Maximum number of retries for transient tool failures. |
+
+Example `.env` configuration:
+
+```env
+CIRCUIT_BREAKER_FAILURE_MODE=execution
+CIRCUIT_BREAKER_FAILURE_THRESHOLD=3
+CIRCUIT_BREAKER_RECOVERY_TIMEOUT=30
+MAX_RETRIES=2
 ```
 
 ## Learning Objectives
@@ -315,10 +359,10 @@ This project explores:
 - [x] Implement retry limits and exponential backoff with jitter.
 - [x] Implement execution timeouts and deadline propagation.
 - [x] Implement circuit breakers for external tool failures.
-- [ ] Add automated tests for core workflows.
-- [ ] Refactor and clean up the codebase.
-- [ ] Document architecture and setup instructions.
-- [ ] Perform end-to-end testing.
+- [x] Add automated tests for core workflows.
+- [x] Refactor and clean up the codebase.
+- [x] Document architecture and setup instructions.
+- [x] Perform end-to-end testing.
 - [ ] Release Version 1.0.
 
 ### Future Enhancements

@@ -1,9 +1,8 @@
 import json
 import urllib.request
-from urllib.error import HTTPError
-
 from schemas import weather_tool, calculator_tool, temperature_tool
-from execution import execute_plan
+from urllib.error import HTTPError, URLError
+from exceptions import TransientToolError, PermanentToolError
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 MODEL = "qwen2.5:3b"
@@ -15,9 +14,21 @@ def call_llm(payload):
         headers={"Content-Type": "application/json"}
     )
 
-    with urllib.request.urlopen(request, timeout=180) as response:
-        return json.loads(response.read())
-    
+    try:
+        with urllib.request.urlopen(request, timeout=180) as response:
+            return json.loads(response.read())
+
+    except HTTPError as error:
+        if error.code in (408, 429) or 500 <= error.code < 600:
+            raise TransientToolError(str(error)) from error
+        raise PermanentToolError(str(error)) from error
+
+    except (TimeoutError, URLError) as error:
+        raise TransientToolError(str(error)) from error
+
+    except json.JSONDecodeError as error:
+        raise TransientToolError(str(error)) from error
+        
 def generate_execution_plan(user_input, conversation_history, tool_result_history):
     available_tools = [
         weather_tool,
