@@ -1,6 +1,6 @@
-from enum import Enum
-import time
 import threading
+import time
+from enum import Enum
 
 class CircuitState(Enum):
     CLOSED = "closed"

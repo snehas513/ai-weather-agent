@@ -66,7 +66,10 @@ messages = [
 ]
 
 while True:
-    user_input = input("You: ")
+    user_input = input("You: ").strip()
+
+    if not user_input:
+        continue
 
     if user_input.lower() == "exit":
         break
@@ -121,6 +124,7 @@ while True:
             print(f'Agent: {final_response["message"]["content"]}')
         else:
             # No tool requested; print Qwen's response directly
+            messages.append(llm_response["message"])
             print(f'Agent: {llm_response["message"]["content"]}')
 
     except HTTPError as e:

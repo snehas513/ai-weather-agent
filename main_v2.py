@@ -22,7 +22,7 @@ def main():
 
         plan = generate_execution_plan(user_input, conversation_history[:-1], tool_result_history)
 
-        if plan.get("unsupported", None):
+        if plan.get("unsupported"):
             print("Agent: Sorry, I cannot handle that request yet.")
             continue
 

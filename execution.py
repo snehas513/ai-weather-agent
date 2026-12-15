@@ -1,11 +1,16 @@
-from tools import get_weather_by_city, calculator, convert_temperature
-import time
-import random
-from exceptions import TransientToolError, ExecutionTimeoutError, CircuitOpenError
-from circuit_registry import circuit_breakers
-from circuit_breaker import CircuitState
-from config import CIRCUIT_BREAKER_FAILURE_MODE, MAX_RETRIES
 import logging
+import random
+import time
+
+from circuit_breaker import CircuitState
+from circuit_registry import circuit_breakers
+from config import CIRCUIT_BREAKER_FAILURE_MODE, MAX_RETRIES
+from exceptions import (
+    TransientToolError,
+    ExecutionTimeoutError,
+    CircuitOpenError
+)
+from tools import get_weather_by_city, calculator, convert_temperature
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +67,7 @@ def normalize_arguments(arguments, tool_name, tool_argument_schemas):
     normalized = {}
     
     for key, value in arguments.items():
-        if key in normalization.keys():
+        if key in normalization:
             normalized[key] = normalization[key].get(value.lower(), value)
         else:
             normalized[key] = value
@@ -135,10 +140,8 @@ def execute_step(step, results, deadline):
     is_half_open_probe = (
         breaker is not None and breaker.get_state() == CircuitState.HALF_OPEN
     )
-        
-    max_retries = MAX_RETRIES
-    
-    for attempt in range(max_retries + 1):
+            
+    for attempt in range(MAX_RETRIES + 1):
 
         remaining = deadline - time.monotonic()
         
@@ -191,7 +194,7 @@ def execute_step(step, results, deadline):
                             "Circuit opened after reaching failure threshold."
                         ) from error
 
-            if attempt == max_retries:
+            if attempt == MAX_RETRIES:
                 if breaker and CIRCUIT_BREAKER_FAILURE_MODE == "execution":
                     breaker.record_failure()
                 raise

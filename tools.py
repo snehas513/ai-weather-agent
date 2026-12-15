@@ -1,14 +1,13 @@
-
 import json
+import time
 import urllib.request
-import urllib.error
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
+
 from exceptions import (
     TransientToolError,
     PermanentToolError,
     ExecutionTimeoutError
 )
-import time
 
 
 def get_coordinates(city, timeout=30):
@@ -27,7 +26,7 @@ def get_coordinates(city, timeout=30):
         else:
             raise PermanentToolError(str(e)) from e
 
-    except (TimeoutError, urllib.error.URLError) as error:
+    except (TimeoutError, URLError) as error:
         raise TransientToolError(str(error)) from error
 
     except json.JSONDecodeError as error:
@@ -59,7 +58,7 @@ def get_weather(latitude, longitude, timeout=30):
         else:
             raise PermanentToolError(str(e)) from e
 
-    except (TimeoutError, urllib.error.URLError) as error:
+    except (TimeoutError, URLError) as error:
         raise TransientToolError(str(error)) from error
 
     except json.JSONDecodeError as error:

@@ -1,5 +1,6 @@
-from llm import generate_execution_plan, correct_execution_plan, classify_intent
 import logging
+
+from llm import generate_execution_plan, correct_execution_plan, classify_intent
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ def validate_plan_intent(intent, plan):
         raise ValueError("Unsupported intent cannot have execution steps")
     
     if intent not in allowed_tools:
-            raise ValueError(f"Unknown intent: {intent}")
+        raise ValueError(f"Unknown intent: {intent}")
 
     if plan["unsupported"]:
         raise ValueError("Supported intent cannot have an unsupported plan")

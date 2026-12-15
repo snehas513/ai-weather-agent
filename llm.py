@@ -1,11 +1,18 @@
 import json
 import urllib.request
-from schemas import weather_tool, calculator_tool, temperature_tool
 from urllib.error import HTTPError, URLError
+
 from exceptions import TransientToolError, PermanentToolError
+from schemas import weather_tool, calculator_tool, temperature_tool
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 MODEL = "qwen2.5:3b"
+
+AVAILABLE_TOOLS = [
+    weather_tool,
+    calculator_tool,
+    temperature_tool
+]
 
 def call_llm(payload):
     request = urllib.request.Request(
@@ -30,18 +37,13 @@ def call_llm(payload):
         raise TransientToolError(str(error)) from error
         
 def generate_execution_plan(user_input, conversation_history, tool_result_history):
-    available_tools = [
-        weather_tool,
-        calculator_tool,
-        temperature_tool
-    ]
     
     prompt = f"""
     You are an execution planner. Your job is to convert the user's
     request into a valid JSON execution plan using the available tools.
 
     AVAILABLE TOOLS:
-    {json.dumps(available_tools)}
+    {json.dumps(AVAILABLE_TOOLS)}
 
     CONVERSATION HISTORY:
     {json.dumps(conversation_history)}
@@ -199,18 +201,13 @@ def generate_final_response(user_input, plan, results):
     return response["message"]["content"]
 
 def correct_execution_plan(user_input, intent, invalid_plan, validation_error):
-    available_tools = [
-        weather_tool,
-        calculator_tool,
-        temperature_tool
-    ]
         
     prompt = f"""
     You are an execution-plan correction engine. Your job is to convert the user's
     request into a valid JSON execution plan using the available tools.
 
     AVAILABLE TOOLS:
-    {json.dumps(available_tools)}
+    {json.dumps(AVAILABLE_TOOLS)}
 
     CURRENT USER REQUEST:
     {user_input}
