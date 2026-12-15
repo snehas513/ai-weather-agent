@@ -25,7 +25,7 @@ def validate_plan_structure(plan):
 
     return True
 
-def validate_plan_intent(intent, plan):
+def validate_plan_intent(intents, plan):
 
     allowed_tools = {
         "weather": {"get_weather_by_city"},
@@ -33,28 +33,46 @@ def validate_plan_intent(intent, plan):
         "temperature_conversion": {"convert_temperature"}
     }
 
-    if intent == "unsupported":
+    if intents == ["unsupported"]:
         if plan["unsupported"] and not plan["steps"]:
-            return True
+            return ["unsupported"]
 
         raise ValueError("Unsupported intent cannot have execution steps")
     
-    if intent not in allowed_tools:
-        raise ValueError(f"Unknown intent: {intent}")
+    supported_intents = [
+        intent for intent in intents
+        if intent in allowed_tools
+    ]
+
+    unsupported_intents = [
+        intent for intent in intents
+        if intent not in allowed_tools
+    ]
+
+    if not supported_intents:
+        if plan["unsupported"] and not plan["steps"]:
+            return ["unsupported"]
+
+        raise ValueError("No supported intents found")
 
     if plan["unsupported"]:
         raise ValueError("Supported intent cannot have an unsupported plan")
-    
-    for step in plan["steps"]:
-        if step["tool"] not in allowed_tools[intent]:
-            raise ValueError(f"Tool '{step['tool']}' is not allowed for intent '{intent}'")
 
-    return True
+    allowed_tools_for_plan = set()
+
+    for intent in supported_intents:
+        allowed_tools_for_plan.update(allowed_tools[intent])
+
+    for step in plan["steps"]:
+        if step["tool"] not in allowed_tools_for_plan:
+            raise ValueError(f"Tool '{step['tool']}' is not allowed for intents '{intents}'")
+
+    return unsupported_intents
         
 def generate_validated_plan(user_input, conversation_history, tool_result_history):
     max_retries = 2
 
-    intent = classify_intent(
+    intents = classify_intent(
         user_input,
         conversation_history,
         tool_result_history
@@ -65,13 +83,20 @@ def generate_validated_plan(user_input, conversation_history, tool_result_histor
         conversation_history,
         tool_result_history
     )
+
+    print("Classified intents:", intents)
+    print("Generated plan:", plan)
     
     for attempt in range(max_retries + 1):
 
         try:
             validate_plan_structure(plan)
-            validate_plan_intent(intent, plan)
-            return plan
+            unsupported_operations = validate_plan_intent(intents, plan)
+
+            return {
+                "plan": plan,
+                "unsupported_operations": unsupported_operations
+            }
 
         except ValueError as error:
             logger.warning("Plan validation failed: %s", error)
@@ -81,7 +106,7 @@ def generate_validated_plan(user_input, conversation_history, tool_result_histor
 
             plan = correct_execution_plan(
                 user_input,
-                intent,
+                intents,
                 plan,
                 error
             )

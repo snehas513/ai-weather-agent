@@ -124,7 +124,7 @@ def test_validate_plan_intent_weather():
         "unsupported": False
     }
 
-    assert validate_plan_intent("weather", plan) is True
+    assert validate_plan_intent(["weather"], plan) == []
 
 
 def test_validate_plan_intent_calculation():
@@ -139,7 +139,7 @@ def test_validate_plan_intent_calculation():
         "unsupported": False
     }
 
-    assert validate_plan_intent("calculation", plan) is True
+    assert validate_plan_intent(["calculation"], plan) == []
 
 
 def test_validate_plan_intent_temperature_conversion():
@@ -158,7 +158,7 @@ def test_validate_plan_intent_temperature_conversion():
         "unsupported": False
     }
 
-    assert validate_plan_intent("temperature_conversion", plan) is True
+    assert validate_plan_intent(["temperature_conversion"], plan) == []
 
 
 def test_validate_plan_intent_unsupported():
@@ -167,7 +167,7 @@ def test_validate_plan_intent_unsupported():
         "unsupported": True
     }
 
-    assert validate_plan_intent("unsupported", plan) is True
+    assert validate_plan_intent(["unsupported"], plan) == ['unsupported']
 
 
 def test_validate_plan_intent_unsupported_with_steps():
@@ -179,11 +179,11 @@ def test_validate_plan_intent_unsupported_with_steps():
                 "arguments": {"a": 10, "b": 5, "operation": "add"}
             }
         ],
-        "unsupported": False
+        "unsupported": True
     }
 
     with pytest.raises(ValueError, match="Unsupported intent cannot have execution steps"):
-        validate_plan_intent("unsupported", plan)
+        validate_plan_intent(["unsupported"], plan)
 
 
 def test_validate_plan_intent_supported_but_unsupported_plan():
@@ -193,7 +193,7 @@ def test_validate_plan_intent_supported_but_unsupported_plan():
     }
 
     with pytest.raises(ValueError, match="Supported intent cannot have an unsupported plan"):
-        validate_plan_intent("weather", plan)
+        validate_plan_intent(["weather"], plan)
 
 
 def test_validate_plan_intent_wrong_tool():
@@ -209,7 +209,7 @@ def test_validate_plan_intent_wrong_tool():
     }
 
     with pytest.raises(ValueError, match="not allowed for intent"):
-        validate_plan_intent("weather", plan)
+        validate_plan_intent(["weather"], plan)
 
 
 def test_validate_plan_intent_unknown_intent():
@@ -218,8 +218,7 @@ def test_validate_plan_intent_unknown_intent():
         "unsupported": True
     }
 
-    with pytest.raises(ValueError, match="Unknown intent"):
-        validate_plan_intent("unknown", plan)
+    assert validate_plan_intent(["unknown"], plan) == ['unsupported']
 
 
 def test_validate_plan_intent_multiple_steps_one_wrong_tool():
@@ -240,7 +239,7 @@ def test_validate_plan_intent_multiple_steps_one_wrong_tool():
     }
 
     with pytest.raises(ValueError, match="not allowed for intent"):
-        validate_plan_intent("weather", plan)
+        validate_plan_intent(["weather"], plan)
 
 
 # --------------------------------------------------
@@ -276,16 +275,17 @@ def test_generate_validated_plan_success(
     mock_generate,
     mock_correct
 ):
-    mock_classify.return_value = "weather"
+    mock_classify.return_value = ["weather"]
     mock_generate.return_value = VALID_PLAN
 
-    result = generate_validated_plan(
+    planning_result = generate_validated_plan(
         USER_INPUT,
         CONVERSATION_HISTORY,
         TOOL_RESULT_HISTORY
     )
-
-    assert result == VALID_PLAN
+    plan = planning_result["plan"]
+    
+    assert plan == VALID_PLAN
     mock_classify.assert_called_once()
     mock_generate.assert_called_once()
     mock_correct.assert_not_called()
@@ -299,7 +299,7 @@ def test_generate_validated_plan_corrects_invalid_structure(
     mock_generate,
     mock_correct
 ):
-    mock_classify.return_value = "weather"
+    mock_classify.return_value = ["weather"]
 
     invalid_plan = {
         "steps": [],
@@ -309,13 +309,14 @@ def test_generate_validated_plan_corrects_invalid_structure(
     mock_generate.return_value = invalid_plan
     mock_correct.return_value = VALID_PLAN
 
-    result = generate_validated_plan(
-        USER_INPUT,
-        CONVERSATION_HISTORY,
-        TOOL_RESULT_HISTORY
-    )
+    planning_result = generate_validated_plan(
+            USER_INPUT,
+            CONVERSATION_HISTORY,
+            TOOL_RESULT_HISTORY
+        )
+    plan = planning_result["plan"]
 
-    assert result == VALID_PLAN
+    assert plan == VALID_PLAN
     mock_correct.assert_called_once()
 
 
@@ -327,7 +328,7 @@ def test_generate_validated_plan_corrects_invalid_intent(
     mock_generate,
     mock_correct
 ):
-    mock_classify.return_value = "weather"
+    mock_classify.return_value = ["weather"]
 
     invalid_plan = {
         "steps": [
@@ -343,13 +344,14 @@ def test_generate_validated_plan_corrects_invalid_intent(
     mock_generate.return_value = invalid_plan
     mock_correct.return_value = VALID_PLAN
 
-    result = generate_validated_plan(
-        USER_INPUT,
-        CONVERSATION_HISTORY,
-        TOOL_RESULT_HISTORY
-    )
-
-    assert result == VALID_PLAN
+    planning_result = generate_validated_plan(
+                USER_INPUT,
+                CONVERSATION_HISTORY,
+                TOOL_RESULT_HISTORY
+            )
+    plan = planning_result["plan"]
+    
+    assert plan == VALID_PLAN
     mock_correct.assert_called_once()
 
 
@@ -361,7 +363,7 @@ def test_generate_validated_plan_second_correction_succeeds(
     mock_generate,
     mock_correct
 ):
-    mock_classify.return_value = "weather"
+    mock_classify.return_value = ["weather"]
 
     invalid_plan = {
         "steps": [],
@@ -371,13 +373,14 @@ def test_generate_validated_plan_second_correction_succeeds(
     mock_generate.return_value = invalid_plan
     mock_correct.side_effect = [invalid_plan, VALID_PLAN]
 
-    result = generate_validated_plan(
-        USER_INPUT,
-        CONVERSATION_HISTORY,
-        TOOL_RESULT_HISTORY
-    )
-
-    assert result == VALID_PLAN
+    planning_result = generate_validated_plan(
+                    USER_INPUT,
+                    CONVERSATION_HISTORY,
+                    TOOL_RESULT_HISTORY
+                )
+    plan = planning_result["plan"]
+    
+    assert plan == VALID_PLAN
     assert mock_correct.call_count == 2
 
 
@@ -389,7 +392,7 @@ def test_generate_validated_plan_all_attempts_fail(
     mock_generate,
     mock_correct
 ):
-    mock_classify.return_value = "weather"
+    mock_classify.return_value = ["weather"]
 
     invalid_plan = {
         "steps": [],
@@ -417,16 +420,17 @@ def test_generate_validated_plan_unsupported_request(
     mock_generate,
     mock_correct
 ):
-    mock_classify.return_value = "unsupported"
+    mock_classify.return_value = ["unsupported"]
     mock_generate.return_value = UNSUPPORTED_PLAN
 
-    result = generate_validated_plan(
-        "Tell me a joke",
-        CONVERSATION_HISTORY,
-        TOOL_RESULT_HISTORY
-    )
+    planning_result = generate_validated_plan(
+                    USER_INPUT,
+                    CONVERSATION_HISTORY,
+                    TOOL_RESULT_HISTORY
+                )
+    plan = planning_result["plan"]    
 
-    assert result == UNSUPPORTED_PLAN
+    assert plan == UNSUPPORTED_PLAN
     mock_correct.assert_not_called()
 
 
@@ -438,7 +442,7 @@ def test_generate_validated_plan_wrong_classified_intent(
     mock_generate,
     mock_correct
 ):
-    mock_classify.return_value = "calculation"
+    mock_classify.return_value = ["calculation"]
     mock_generate.return_value = VALID_PLAN
     mock_correct.return_value = VALID_PLAN
 
@@ -451,3 +455,69 @@ def test_generate_validated_plan_wrong_classified_intent(
 
     assert mock_correct.call_count == 2
     mock_classify.assert_called_once()
+
+def test_validate_plan_intent_mixed_supported_and_unsupported():
+    plan = {
+        "steps": [
+            {
+                "id": "step_1",
+                "tool": "get_weather_by_city",
+                "arguments": {"city": "Mumbai"}
+            }
+        ],
+        "unsupported": False
+    }
+
+    assert validate_plan_intent(
+        ["weather", "unsupported"],
+        plan
+    ) == ["unsupported"]
+
+def test_validate_plan_intent_multiple_supported():
+    plan = {
+        "steps": [
+            {
+                "id": "step_1",
+                "tool": "get_weather_by_city",
+                "arguments": {"city": "Bengaluru"}
+            },
+            {
+                "id": "step_2",
+                "tool": "convert_temperature",
+                "arguments": {
+                    "value": 25,
+                    "from_unit": "celsius",
+                    "to_unit": "fahrenheit"
+                }
+            }
+        ],
+        "unsupported": False
+    }
+
+    assert validate_plan_intent(
+        ["weather", "temperature_conversion"],
+        plan
+    ) == []
+
+@patch("planning.correct_execution_plan")
+@patch("planning.generate_execution_plan")
+@patch("planning.classify_intent")
+def test_generate_validated_plan_mixed_intents(
+    mock_classify,
+    mock_generate,
+    mock_correct
+):
+    mock_classify.return_value = ["weather", "unsupported"]
+
+    mock_generate.return_value = VALID_PLAN
+
+    planning_result = generate_validated_plan(
+        USER_INPUT,
+        CONVERSATION_HISTORY,
+        TOOL_RESULT_HISTORY
+    )
+
+    assert planning_result["plan"] == VALID_PLAN
+    assert planning_result["unsupported_operations"] == ["unsupported"]
+
+    mock_correct.assert_not_called()

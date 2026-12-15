@@ -59,21 +59,30 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
     0. FIRST determine whether the current user request requires
     one or more available tools.
 
-    If the request does not require any available tool,
+    A request may contain multiple independent or dependent tasks
+    that require different available tools.
+
+    Identify every supported task in the current request and create
+    execution steps for all of them.
+
+    For example:
+    - "What's the weather in Bangalore and convert 25 Celsius to Fahrenheit?"
+    requires weather and temperature conversion.
+    - "Calculate 20 + 30 and tell me the weather in Delhi"
+    requires calculation and weather.
+
+    Do not stop after identifying the first supported task.
+
+    If none of the requested tasks can be handled by the available tools,
     return an empty steps array and unsupported=true.
 
     Never invent a calculation or tool operation to fill the plan.
 
-    Before generating a calculator step, verify that the requested
-    arithmetic operation is supported by the calculator tool.
-
-    Supported operations are: add, subtract, multiply, divide.
-
-    Never substitute an unsupported operation with a different
-    supported operation.
-
-    If the requested operation is unsupported, return:
-    {{"steps": [], "unsupported": true}}
+    If an individual requested operation is unsupported,
+    do not create a step for that operation.
+    Continue creating steps for all supported operations.
+    Only return an empty steps array and unsupported=true
+    when none of the requested operations are supported.
 
     1. Use only the available tools.
     2. Use exact tool names and argument names from their definitions.
@@ -86,6 +95,10 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
     create separate steps in execution order.
     6. Each step must reference only results from earlier steps
     in the CURRENT execution plan.
+    7. A plan may contain steps using different available tools.
+    Include all supported tasks from the current request.
+    Do not omit a supported task just because another task
+    in the same request is unsupported.
 
     DEPENDENCY RULES:
 
@@ -166,7 +179,7 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
 
     return json.loads(response["message"]["content"])
 
-def generate_final_response(user_input, plan, results):
+def generate_final_response(user_input, plan, results, unsupported_operations):
     prompt = f"""
     User request:
     {user_input}
@@ -177,8 +190,17 @@ def generate_final_response(user_input, plan, results):
     Execution results:
     {json.dumps(results)}
 
-    Answer the user's request using the execution results.
-    Do not invent or recalculate results.
+    Unsupported operations:
+    {json.dumps(unsupported_operations)}
+
+    Answer the user's request using only the execution results.
+
+    Rules:
+    1. Report results only for operations present in the execution plan.
+    2. Do not answer or attempt operations that are absent from the execution plan.
+    3. Explicitly state that the operations listed under Unsupported operations could not be handled.
+    4. Never claim an operation was executed unless its result is present in the execution results.
+    5. Do not invent or recalculate results.
     """
 
     payload = {
@@ -200,7 +222,7 @@ def generate_final_response(user_input, plan, results):
 
     return response["message"]["content"]
 
-def correct_execution_plan(user_input, intent, invalid_plan, validation_error):
+def correct_execution_plan(user_input, intents, invalid_plan, validation_error):
         
     prompt = f"""
     You are an execution-plan correction engine. Your job is to convert the user's
@@ -212,8 +234,8 @@ def correct_execution_plan(user_input, intent, invalid_plan, validation_error):
     CURRENT USER REQUEST:
     {user_input}
 
-    CLASSIFIED INTENT:
-    {intent}
+    CLASSIFIED INTENTS:
+    {intents}
 
     INVALID PLAN:
     {json.dumps(invalid_plan)}
@@ -224,15 +246,29 @@ def correct_execution_plan(user_input, intent, invalid_plan, validation_error):
     Correct the invalid execution plan using the validation error.
 
     IMPORTANT RULES:
-    - The classified intent is authoritative. Do not change it.
-    - Generate a plan that matches the classified intent.
+    - The classified intents are authoritative. Do not change them.
+    - Generate a plan that supports all applicable classified intents.
+    - A request may require multiple tools and multiple execution steps.
     - For weather, use only get_weather_by_city.
     - For calculation, use only calculator.
     - For temperature_conversion, use only convert_temperature.
-    - For unsupported, return an empty steps list and unsupported=true.
+    - Every execution step must use a tool allowed by at least one classified intent.
+    - Do not use tools that are not allowed by the classified intents.
+    - If the only classified intent is unsupported, return an empty steps list and unsupported=true.
+    - Do not mark a request unsupported if it has supported classified intents.
     - Preserve the original user's intent.
     - Use only available tools and their defined arguments.
     - Do not introduce unrelated operations.
+    - "unsupported" is a classification marker, not an executable intent.
+    - Never generate an execution step for an unsupported operation.
+    - When supported and unsupported intents are mixed, generate steps
+    only for the supported operations.
+    - Do not invent calculations, conversions, weather requests, or
+    other operations that the user did not explicitly request.
+    - Every execution step must correspond to an operation explicitly
+    requested by the user.
+    - Do not interpret unsupported operations as a reason to invent
+    a substitute operation.
 
     STEP STRUCTURE:
     - Every step must contain exactly these three keys:
@@ -246,7 +282,7 @@ def correct_execution_plan(user_input, intent, invalid_plan, validation_error):
     - steps
     - unsupported
 
-    If the classified intent is unsupported, return:
+    If the classified intents contain only "unsupported", return:
     {{
         "steps": [],
         "unsupported": true
@@ -279,7 +315,9 @@ def classify_intent(user_input, conversation_history, tool_result_history):
     prompt = f"""
     You are an intent classification engine.
 
-    Classify the CURRENT USER REQUEST into exactly one of these categories:
+    Classify the CURRENT USER REQUEST into all applicable categories.
+
+    Available categories:
 
     1. weather
     The user wants to retrieve weather information for a city or location.
@@ -296,13 +334,23 @@ def classify_intent(user_input, conversation_history, tool_result_history):
     The request does not match any of the available capabilities.
 
     IMPORTANT RULES:
+
+    - Identify ALL applicable intents in the current user request.
+    - A request may contain multiple independent tasks requiring different tools.
+    - Return multiple categories when the request requires multiple capabilities.
+    - Do not return duplicate categories.
     - Classify the current request, not previous requests.
     - Use conversation history to understand references such as "that result",
-    "add 50 to it", or "convert that to Fahrenheit".
+      "add 50 to it", or "convert that to Fahrenheit".
     - Use tool result history when a follow-up refers to a previous tool result.
     - Do not classify a request based only on unrelated previous requests.
     - Do not assume an unsupported request is supported just because a
     previous request used an available tool.
+    - Identify unsupported operations separately from supported operations.
+    - Return "unsupported" alongside supported categories when the request
+    contains both supported and unsupported operations.
+    - Return ["unsupported"] only when the entire request is unsupported.
+    - Do not infer or invent operations that the user did not explicitly request.
 
     CONVERSATION HISTORY:
     {json.dumps(conversation_history)}
@@ -313,8 +361,22 @@ def classify_intent(user_input, conversation_history, tool_result_history):
     CURRENT USER REQUEST:
     {user_input}
 
-    Return exactly one category name:
-    weather, calculation, temperature_conversion, or unsupported.
+    OUTPUT FORMAT:
+
+    Return a valid JSON array containing only category names.
+
+    Examples:
+    ["weather"]
+    ["calculation"]
+    ["temperature_conversion"]
+    ["weather", "temperature_conversion"]
+    ["weather", "calculation"]
+    ["unsupported"]
+    ["weather", "unsupported"]
+    ["calculation", "unsupported"]
+    ["weather", "calculation", "unsupported"]
+
+    Do not return explanations, Markdown, or additional text.
     """
 
     payload = {
@@ -322,7 +384,7 @@ def classify_intent(user_input, conversation_history, tool_result_history):
         "messages": [
             {
                 "role": "system",
-                "content": "You are an intent classification engine. Return exactly one category name."
+                "content": "You are an intent classification engine. Return only a valid JSON array of applicable intent categories."
             },
             {
                 "role": "user",
@@ -334,4 +396,4 @@ def classify_intent(user_input, conversation_history, tool_result_history):
 
     response = call_llm(payload)
 
-    return response["message"]["content"].strip()
+    return json.loads(response["message"]["content"].strip())

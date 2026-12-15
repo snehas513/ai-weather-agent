@@ -15,11 +15,14 @@ def planner_node(state: AgentState):
     logger.debug("Planner node state: %s", state)
 
     try:
-        plan = generate_validated_plan(
+        planning_result = generate_validated_plan(
             user_input,
             conversation_history[:-1],
             tool_result_history
         )
+
+        plan = planning_result["plan"]
+        unsupported_operations = planning_result["unsupported_operations"]
 
     except ValueError as e:
         logger.warning("Planner failed: %s", e)
@@ -29,12 +32,14 @@ def planner_node(state: AgentState):
                 "steps": [],
                 "unsupported": True
             },
+            "unsupported_operations": [],
             "execution_results": {},
             "planning_error": True
         }
 
     return {
         "plan": plan,
+        "unsupported_operations": unsupported_operations,
         "planning_error": False
     }
 
@@ -104,7 +109,8 @@ def response_node(state: AgentState):
         answer = generate_final_response(
             conversation_history[-1]["content"],
             plan,
-            state["execution_results"]
+            state["execution_results"],
+            state["unsupported_operations"]
         )
 
     conversation_history.append({

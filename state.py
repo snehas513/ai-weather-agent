@@ -8,3 +8,4 @@ class AgentState(TypedDict):
     execution_results: dict
     planning_error: bool
     execution_error: bool
+    unsupported_operations: list
