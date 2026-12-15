@@ -15,10 +15,14 @@ def test_resolve_arguments_without_dependencies():
 def test_resolve_arguments_with_dependency():
     arguments = {'a': {'from_step': 'step_1'}, 'b': 6, 'operation': 'add'}
     results = {
-        "step_1": {"success": True, "result": 19}
+        "step_1": {
+            "arguments": {"a": 10, "b": 9, "operation": "add"},
+            "result": {"success": True, "result": 19}
+        }
     }
+
     result = resolve_arguments(arguments, results)
-   
+    
     assert result["operation"] == "add"
     assert result["a"] == 19
     assert result["b"] == 6
@@ -38,8 +42,14 @@ def test_resolve_arguments_multiple_dependencies():
     }
 
     results = {
-        "step_1": {"success": True, "result": 19},
-        "step_2": {"success": True, "result": 6}
+        "step_1": {
+            "arguments": {"a": 10, "b": 9, "operation": "add"},
+            "result": {"success": True, "result": 19}
+        },
+        "step_2": {
+            "arguments": {"a": 3, "b": 3, "operation": "add"},
+            "result": {"success": True, "result": 6}
+        }
     }
 
     result = resolve_arguments(arguments, results)
@@ -162,7 +172,14 @@ def test_execute_step_calculator_success():
     result = execute_step(step, results, deadline=time.monotonic() + 10)
 
     assert result == expected_result
-    assert results["step_1"] == expected_result
+    assert results["step_1"] == {
+        "arguments": {
+            "a": 10,
+            "b": 5,
+            "operation": "add"
+        },
+        "result": expected_result
+    }
 
 def test_execute_step_unknown_tool():
     step = {
@@ -242,7 +259,7 @@ def test_execute_step_weather_success():
             result = execute_step(step, results, deadline=time.monotonic() + 10)
             
             assert result == expected_result
-            assert results["step_1"] == expected_result
+            assert results["step_1"]["result"] == expected_result
 
         mock_breaker.allow_request.assert_called_once()
         mock_breaker.record_success.assert_called_once()
@@ -306,7 +323,7 @@ def test_execute_step_weather_retry_succeeds():
                 result = execute_step(step, results, deadline=time.monotonic() + 10)
 
                 assert result == expected_result
-                assert results["step_1"] == expected_result
+                assert results["step_1"]["result"] == expected_result
 
             assert mock_weather.call_count == 2
 
@@ -366,7 +383,7 @@ def test_execute_step_temperature_conversion_success():
             result = execute_step(step, results, deadline=time.monotonic() + 10)
             
             assert result == expected_result
-            assert results["step_1"] == expected_result
+            assert results["step_1"]["result"] == expected_result
 
         mock_convert_temperature.assert_called_once()
             
@@ -392,7 +409,27 @@ def test_execute_plan_success():
         }
     ]
 
-    expected_results = {'success': True, 'results': {'step_1': {'success': True, 'result': 15}, 'step_2': {'success': True, 'result': 60}}}
+    expected_results = {
+        "success": True,
+        "results": {
+            "step_1": {
+                "arguments": {
+                    "a": 10,
+                    "b": 5,
+                    "operation": "add"
+                },
+                "result": {"success": True, "result": 15}
+            },
+            "step_2": {
+                "arguments": {
+                    "a": 20,
+                    "b": 3,
+                    "operation": "multiply"
+                },
+                "result": {"success": True, "result": 60}
+            }
+        }
+    }
 
     result = execute_plan(steps)
     
@@ -421,7 +458,27 @@ def test_execute_plan_multiple_dependency_steps():
         }
     ]
 
-    expected_results = {'success': True, 'results': {'step_1': {'success': True, 'result': 15}, 'step_2': {'success': True, 'result': 45}}}
+    expected_results = {
+        "success": True,
+        "results": {
+            "step_1": {
+                "arguments": {
+                    "a": 10,
+                    "b": 5,
+                    "operation": "add"
+                },
+                "result": {"success": True, "result": 15}
+            },
+            "step_2": {
+                "arguments": {
+                    "a": 15,
+                    "b": 3,
+                    "operation": "multiply"
+                },
+                "result": {"success": True, "result": 45}
+            }
+        }
+    }
 
     result = execute_plan(steps)
 
@@ -455,7 +512,14 @@ def test_execute_plan_step_failure():
         "error": "Cannot divide by zero",
         "failed_step": "step_2",
         "results": {
-            "step_1": {"success": True, "result": 15}
+            "step_1": {
+                "arguments": {
+                    "a": 10,
+                    "b": 5,
+                    "operation": "add"
+                },
+                "result": {"success": True, "result": 15}
+            }
         }
     }
 
@@ -526,7 +590,14 @@ def test_execute_plan_timeout_between_steps():
     assert result["error"] == "Execution deadline exceeded"
     assert result["failed_step"] == "step_2"
     assert result["results"] == {
-        "step_1": {"success": True, "result": 15}
+        "step_1": {
+            "arguments": {
+                "a": 10,
+                "b": 5,
+                "operation": "add"
+            },
+            "result": {"success": True, "result": 15}
+        }
     }
 
 def test_execute_plan_timeout_during_step():
@@ -554,4 +625,16 @@ def test_execute_plan_timeout_during_step():
             assert result["success"] is False
             assert result["error"] == "Execution deadline exceeded"
             assert result["failed_step"] == "step_1"
-            assert result["results"] == {'step_1': {'success': True, 'result': 15}}
+            assert result["results"] == {
+                                        "step_1": {
+                                            "arguments": {
+                                                "a": 10,
+                                                "b": 5,
+                                                "operation": "add"
+                                            },
+                                            "result": {
+                                                "success": True,
+                                                "result": 15
+                                            }
+                                        }
+                                    }

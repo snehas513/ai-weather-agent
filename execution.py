@@ -107,7 +107,7 @@ def resolve_argument(value, results):
         if step_id not in results:
             raise ValueError(f"Step result not available: {step_id}")
 
-        return results[step_id]["result"]
+        return results[step_id]["result"]["result"]
 
     return value
 
@@ -222,7 +222,10 @@ def execute_step(step, results, deadline):
                 breaker.record_test_failure()
             raise
             
-    results[step_id] = result
+    results[step_id] = {
+        "arguments": normalized_arguments,
+        "result": result
+    }
     return result
 
 def execute_plan(steps, timeout=60):

@@ -78,11 +78,13 @@ def execution_node(state: AgentState):
     user_input = state["conversation_history"][-1]["content"]
 
     for step in plan["steps"]:
+        step_result = results[step["id"]]
+
         tool_result_history.append({
             "user_request": user_input,
             "tool": step["tool"],
-            "arguments": step["arguments"],
-            "result": results[step["id"]]
+            "arguments": step_result["arguments"],
+            "result": step_result["result"]
         })
 
     return {

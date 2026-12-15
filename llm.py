@@ -202,14 +202,15 @@ def generate_final_response(user_input, plan, results, unsupported_operations):
 
             step_result = results["results"].get(step_id)
 
-            if not step_result or not step_result.get("success"):
+            if not step_result or not step_result["result"].get("success"):
                 continue
 
-            result = step_result["result"]
+            resolved_arguments = step_result["arguments"]
+            result = step_result["result"]["result"]
 
             if tool == "calculator":
-                a = step["arguments"]["a"]
-                b = step["arguments"]["b"]
+                a = resolved_arguments["a"]
+                b = resolved_arguments["b"]
 
                 operation_symbols = {
                     "add": "+",
@@ -218,7 +219,7 @@ def generate_final_response(user_input, plan, results, unsupported_operations):
                     "divide": "÷"
                 }
 
-                operation = step["arguments"]["operation"]
+                operation = resolved_arguments["operation"]
                 symbol = operation_symbols[operation]
 
                 response_parts.append(

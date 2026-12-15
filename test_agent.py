@@ -95,8 +95,8 @@ def test_agent_successful_weather_query():
                 assert result["execution_error"] is False
 
                 assert result["plan"] == VALID_PLAN
-
-                assert result["execution_results"]["results"]["step_1"] == EXPECTED_WEATHER
+                
+                assert result["execution_results"]["results"]["step_1"]["result"]["result"] == EXPECTED_WEATHER["result"]
 
                 assert result["conversation_history"][-1] == {
                     "role": "assistant",
@@ -326,9 +326,9 @@ def test_agent_multiple_intents():
 
                 assert result["plan"] == multi_intent_plan
                 
-                assert result["execution_results"]["results"]["step_1"]["result"] == EXPECTED_WEATHER["result"]
+                assert result["execution_results"]["results"]["step_1"]["result"]["result"] == EXPECTED_WEATHER["result"]
 
-                assert result["execution_results"]["results"]["step_2"]["result"]["value"] == 77.0
+                assert result["execution_results"]["results"]["step_2"]["result"]["result"]["value"] == 77.0
 
                 assert mock_llm.call_count == 2
                 assert mock_coordinates.call_count == 1
@@ -430,7 +430,7 @@ def test_agent_mixed_supported_and_unsupported():
                 assert result["unsupported_operations"] == ["unsupported"]
 
                 assert (
-                    result["execution_results"]["results"]["step_1"]["result"]
+                    result["execution_results"]["results"]["step_1"]["result"]["result"]
                     == EXPECTED_WEATHER["result"]
                 )
 

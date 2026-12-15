@@ -92,8 +92,8 @@ def generate_validated_plan(user_input, conversation_history, tool_result_histor
         tool_result_history
     )
 
-    print("Classified intents:", intents)
-    print("Generated plan:", plan)
+    # print("Classified intents:", intents)
+    # print("Generated plan:", plan)
     
     for attempt in range(max_retries + 1):
 
