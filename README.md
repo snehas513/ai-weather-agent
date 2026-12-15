@@ -1,17 +1,18 @@
 # AI Weather Agent
 
-A Python-based AI agent built using Ollama, Qwen 2.5 3B, and LangGraph.
+A Python-based AI agent built using the Groq API, GPT-OSS 120B, and LangGraph.
 
-This project explores how LLMs interact with tools, generate structured execution plans, manage conversation context, and execute multi-step tasks. It also demonstrates how Python can control tool execution, validate LLM-generated plans, and handle failures reliably.
+This project explores how LLMs interact with tools, generate structured execution plans, manage conversation context, and execute multi-step tasks. It demonstrates how Python can control tool execution, validate LLM-generated plans, and handle failures reliably.
 
 ## Tech Stack
 
-- Python
-- Ollama
-- Qwen 2.5 3B
+- Python 3.12
+- Groq API
+- GPT-OSS 120B (`openai/gpt-oss-120b`)
 - LangGraph
 - JSON
 - HTTP APIs
+- Pytest
 - Standard Python libraries
 
 ## Project Versions
@@ -60,6 +61,7 @@ This version demonstrates the separation of planning and execution responsibilit
 The current implementation builds on structured execution planning and introduces LangGraph for orchestration and additional reliability mechanisms.
 
 Features:
+- Groq API integration using GPT-OSS 120B.
 - LangGraph-based agent orchestration.
 - Separate planner, execution, and response nodes.
 - Shared agent state managed through LangGraph.
@@ -71,7 +73,7 @@ Features:
 - Graceful handling of execution failures.
 - Automatic retries for transient tool failures.
 - Exponential backoff with full jitter.
-- Execution deadlines and timeout propagation.
+- Execution deadlines and timeout handling.
 - Circuit breakers for external tool failures.
 
 ## Architecture
@@ -80,11 +82,13 @@ The current agent follows a planner → execution → response workflow.
 
 1. **User request:** The user submits a request.
 2. **Planner node:** The LLM interprets the request and generates a structured JSON execution plan.
-3. **Plan validation:** Python validates the plan structure, intent, tools, and arguments. Invalid plans can be sent for correction.
-4. **Execution node:** Python executes the validated steps and resolves dependencies.
+3. **Plan validation:** Python validates the plan structure, operation descriptions, supported/unsupported operation consistency, and available tools. Invalid plans can be sent for correction.
+4. **Execution node:** Python validates tool arguments, executes the validated steps, and resolves dependencies.
 5. **Reliability handling:** Execution applies retries, timeouts, and circuit breakers where appropriate.
 6. **Response node:** The LLM generates a user-facing response using the execution results.
 7. **State management:** LangGraph maintains conversation history, tool-result history, plans, and execution status.
+
+Semantic interpretation of the user's request is handled by the LLM; the current implementation does not independently verify that the generated plan perfectly captures the user's intent.
 
 ### Execution Plan Example
 
@@ -96,6 +100,16 @@ Convert 100 Celsius to Fahrenheit, then add 50.
 
 ```json
 {
+  "operations": [
+    {
+      "description": "Convert 100 Celsius to Fahrenheit",
+      "supported": true
+    },
+    {
+      "description": "Add 50 to the converted temperature",
+      "supported": true
+    }
+  ],
   "steps": [
     {
       "id": "step_1",
@@ -118,7 +132,8 @@ Convert 100 Celsius to Fahrenheit, then add 50.
       }
     }
   ],
-  "unsupported": false
+  "unsupported": false,
+  "unsupported_operations": []
 }
 ```
 
@@ -136,6 +151,7 @@ The current implementation includes several mechanisms to make tool execution mo
 - Checks argument types.
 - Validates allowed values.
 - Normalizes supported aliases such as `c`, `f`, and `k`.
+- Prevents invalid argument types from reaching tool implementations.
 
 ### 2. Automatic Retries
 
@@ -147,9 +163,9 @@ The current implementation includes several mechanisms to make tool execution mo
 ### 3. Execution Timeouts
 
 - Uses a shared execution deadline.
-- Propagates the remaining time to external API calls.
-- Prevents starting additional work after the deadline expires.
+- Checks the remaining execution time before starting additional work.
 - Detects execution that exceeds the deadline.
+- Prevents additional execution after the deadline expires.
 
 ### 4. Circuit Breakers
 
@@ -159,12 +175,13 @@ It implements three states:
 
 | State | Behavior |
 |---|---|
-| CLOSED | Allows requests and tracks consecutive failures |
+| CLOSED | Allows requests and tracks failures |
 | OPEN | Rejects requests after the failure threshold is reached |
 | HALF_OPEN | Allows a single test request after the recovery period |
 
 Current configuration:
-- Failure threshold: 3 consecutive failures.
+
+- Failure threshold: 3 failures.
 - Recovery timeout: 30 seconds.
 - Successful recovery request: Closes the circuit.
 - Failed recovery request: Reopens the circuit.
@@ -177,7 +194,7 @@ Circuit breakers are registered independently for tools that need external-servi
 |---|---|
 | `get_weather_by_city` | Retrieves current weather for a city |
 | `calculator` | Performs addition, subtraction, multiplication, and division |
-| `convert_temperature` | Converts between Celsius and Fahrenheit |
+| `convert_temperature` | Converts between Celsius, Fahrenheit, and Kelvin |
 
 ## Project Structure
 
@@ -221,9 +238,9 @@ ai-weather-agent/
 | `main.py` | Current LangGraph agent entry point |
 | `main_v1.py` | Original native tool-calling implementation |
 | `main_v2.py` | Structured execution planning implementation |
-| `llm.py` | Ollama communication and LLM interactions |
+| `llm.py` | Groq API communication and LLM interactions |
 | `planning.py` | Execution-plan generation and validation |
-| `schemas.py` | Tool argument schemas |
+| `schemas.py` | Tool definitions and argument schemas |
 | `execution.py` | Argument validation, dependency resolution, retries, and tool execution |
 | `tools.py` | Python tool implementations and external API integrations |
 | `state.py` | LangGraph agent state definition |
@@ -238,16 +255,9 @@ ai-weather-agent/
 ## Prerequisites
 
 - Python 3.12
-- Ollama
-- Qwen 2.5 3B model
+- Groq API key
 
 ## Setup
-
-Pull the model:
-
-```bash
-ollama pull qwen2.5:3b
-```
 
 Clone the repository:
 
@@ -275,27 +285,33 @@ Install development dependencies:
 pip install -r requirements-dev.txt
 ```
 
+Configure your Groq API key as an environment variable:
+
+```bash
+export GROQ_API_KEY="your_groq_api_key"
+```
+
+Alternatively, configure it in a `.env` file if your application environment loads that file.
+
 Run tests:
 
 ```bash
 pytest
 ```
 
-Make sure Ollama is running before starting the agent.
-
-Run Version 1:
+Start Version 1:
 
 ```bash
 python main_v1.py
 ```
 
-Run Version 2:
+Start Version 2:
 
 ```bash
 python main_v2.py
 ```
 
-Run Version 3 (current implementation):
+Start Version 3 (current implementation):
 
 ```bash
 python main.py
@@ -303,23 +319,33 @@ python main.py
 
 ## Configuration
 
-The agent supports the following environment variables, which can be configured in a `.env` file:
+The current implementation uses the Groq API with the following model:
+
+```text
+openai/gpt-oss-120b
+```
+
+The following environment variables configure the application:
 
 | Variable | Default | Description |
 |---|---|---|
+| `GROQ_API_KEY` | None | API key used to authenticate with Groq |
 | `CIRCUIT_BREAKER_FAILURE_MODE` | `attempt` | Determines when circuit-breaker failures are counted. Accepts `attempt` or `execution`. |
-| `CIRCUIT_BREAKER_FAILURE_THRESHOLD` | `3` | Number of failures required to open the circuit. |
-| `CIRCUIT_BREAKER_RECOVERY_TIMEOUT` | `30` | Time in seconds before an OPEN circuit transitions to HALF_OPEN. |
-| `MAX_RETRIES` | `2` | Maximum number of retries for transient tool failures. |
+| `CIRCUIT_BREAKER_FAILURE_THRESHOLD` | `3` | Number of failures required to open the circuit |
+| `CIRCUIT_BREAKER_RECOVERY_TIMEOUT` | `30` | Time in seconds before an OPEN circuit transitions to HALF_OPEN |
+| `MAX_RETRIES` | `2` | Maximum number of retries for transient tool failures |
 
-Example `.env` configuration:
+Example configuration:
 
 ```env
+GROQ_API_KEY=your_groq_api_key
 CIRCUIT_BREAKER_FAILURE_MODE=execution
 CIRCUIT_BREAKER_FAILURE_THRESHOLD=3
 CIRCUIT_BREAKER_RECOVERY_TIMEOUT=30
 MAX_RETRIES=2
 ```
+
+Keep API keys private and do not commit them to version control.
 
 ## Learning Objectives
 
@@ -336,16 +362,15 @@ This project explores:
 - Plan validation and correction.
 - Error handling and retry strategies.
 - Exponential backoff and jitter.
-- Execution deadlines and timeout propagation.
+- Execution deadlines and timeout handling.
 - Circuit breaker patterns and failure isolation.
 
 ## Roadmap
 
 ### Version 1.0 — MVP
 
-- [x] Integrate Qwen 2.5 3B using Ollama.
+- [x] Integrate an LLM for tool interaction.
 - [x] Implement calculator, weather, and temperature conversion tools.
-- [x] Implement intent classification.
 - [x] Generate structured execution plans.
 - [x] Validate plans and tool arguments.
 - [x] Implement plan correction.
@@ -357,13 +382,15 @@ This project explores:
 - [x] Handle tool execution failures gracefully.
 - [x] Implement automatic retries for transient failures.
 - [x] Implement retry limits and exponential backoff with jitter.
-- [x] Implement execution timeouts and deadline propagation.
+- [x] Implement execution timeouts and deadline handling.
 - [x] Implement circuit breakers for external tool failures.
 - [x] Add automated tests for core workflows.
 - [x] Refactor and clean up the codebase.
 - [x] Document architecture and setup instructions.
 - [x] Perform end-to-end testing.
-- [ ] Release Version 1.0.
+- [x] Create Version 1.0 release.
+
+Latest test status: **121 tests passing.**
 
 ### Future Enhancements
 
@@ -378,6 +405,6 @@ This project explores:
 
 **The LLM proposes; the agent disposes.**
 
-The LLM is responsible for understanding user requests and proposing execution plans. Python remains responsible for validating those plans, managing state, resolving dependencies, and executing tools safely.
+The LLM is responsible for understanding user requests and proposing execution plans. Python remains responsible for validating plan structure, managing state, resolving dependencies, validating arguments, and executing tools safely.
 
 This separation makes the agent more predictable, testable, and extensible.

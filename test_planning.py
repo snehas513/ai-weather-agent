@@ -1,12 +1,65 @@
 
 import pytest
 from unittest.mock import patch
+from copy import deepcopy
 
 from planning import (
     validate_plan_structure,
-    validate_plan_intent,
+    validate_plan_tools,
     generate_validated_plan
 )
+from config import MAX_RETRIES
+
+
+# --------------------------------------------------
+# Test data
+# --------------------------------------------------
+
+USER_INPUT = "What's the weather in Bengaluru?"
+CONVERSATION_HISTORY = []
+TOOL_RESULT_HISTORY = []
+
+VALID_PLAN = {
+    "operations": [
+        {
+            "description": "Get the weather in Bengaluru",
+            "supported": True
+        }
+    ],
+    "steps": [
+        {
+            "id": "step_1",
+            "tool": "get_weather_by_city",
+            "arguments": {"city": "Bengaluru"}
+        }
+    ],
+    "unsupported": False,
+    "unsupported_operations": []
+}
+
+UNSUPPORTED_PLAN = {
+    "operations": [
+        {
+            "description": "Tell me a joke",
+            "supported": False
+        }
+    ],
+    "steps": [],
+    "unsupported": True,
+    "unsupported_operations": ["Tell me a joke"]
+}
+
+INVALID_PLAN = {
+    "operations": [
+        {
+            "description": "Get the weather in Bengaluru",
+            "supported": True
+        }
+    ],
+    "steps": [],
+    "unsupported": False,
+    "unsupported_operations": []
+}
 
 
 # --------------------------------------------------
@@ -14,27 +67,11 @@ from planning import (
 # --------------------------------------------------
 
 def test_validate_plan_structure_valid_supported_plan():
-    plan = {
-        "steps": [
-            {
-                "id": "step_1",
-                "tool": "get_weather_by_city",
-                "arguments": {"city": "Bengaluru"}
-            }
-        ],
-        "unsupported": False
-    }
-
-    assert validate_plan_structure(plan) is True
+    assert validate_plan_structure(VALID_PLAN) is True
 
 
 def test_validate_plan_structure_valid_unsupported_plan():
-    plan = {
-        "steps": [],
-        "unsupported": True
-    }
-
-    assert validate_plan_structure(plan) is True
+    assert validate_plan_structure(UNSUPPORTED_PLAN) is True
 
 
 def test_validate_plan_structure_not_dictionary():
@@ -43,107 +80,173 @@ def test_validate_plan_structure_not_dictionary():
 
 
 def test_validate_plan_structure_missing_key():
-    plan = {
-        "steps": []
-    }
+    plan = deepcopy(VALID_PLAN)
+    del plan["operations"]
 
     with pytest.raises(ValueError, match="Invalid plan keys"):
         validate_plan_structure(plan)
 
 
 def test_validate_plan_structure_extra_key():
-    plan = {
-        "steps": [],
-        "unsupported": True,
-        "reason": "Not supported"
-    }
+    plan = {**VALID_PLAN, "reason": "Not supported"}
 
     with pytest.raises(ValueError, match="Invalid plan keys"):
         validate_plan_structure(plan)
 
 
-def test_validate_plan_structure_steps_not_list():
+def test_validate_plan_structure_operations_not_list():
+    plan = {**VALID_PLAN, "operations": {}}
+
+    with pytest.raises(ValueError, match="Operations must be a list"):
+        validate_plan_structure(plan)
+
+
+def test_validate_plan_structure_operation_not_dictionary():
+    plan = {**VALID_PLAN, "operations": ["weather"]}
+
+    with pytest.raises(ValueError, match="Each operation must be a dictionary"):
+        validate_plan_structure(plan)
+
+
+def test_validate_plan_structure_invalid_operation_keys():
     plan = {
-        "steps": {},
-        "unsupported": False
+        **VALID_PLAN,
+        "operations": [
+            {
+                "description": "Get weather",
+                "supported": True,
+                "reason": "Extra field"
+            }
+        ]
     }
+
+    with pytest.raises(ValueError, match="Invalid operation keys"):
+        validate_plan_structure(plan)
+
+
+def test_validate_plan_structure_empty_operation_description():
+    plan = {
+        **VALID_PLAN,
+        "operations": [
+            {
+                "description": " ",
+                "supported": True
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError, match="Operation description"):
+        validate_plan_structure(plan)
+
+
+def test_validate_plan_structure_supported_not_boolean():
+    plan = {
+        **VALID_PLAN,
+        "operations": [
+            {
+                "description": "Get weather",
+                "supported": "true"
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError, match="Operation supported must be a boolean"):
+        validate_plan_structure(plan)
+
+
+def test_validate_plan_structure_steps_not_list():
+    plan = {**VALID_PLAN, "steps": {}}
 
     with pytest.raises(ValueError, match="Plan steps must be a list"):
         validate_plan_structure(plan)
 
 
 def test_validate_plan_structure_unsupported_not_boolean():
-    plan = {
-        "steps": [],
-        "unsupported": "false"
-    }
+    plan = {**VALID_PLAN, "unsupported": "false"}
 
     with pytest.raises(ValueError, match="Unsupported must be a boolean"):
         validate_plan_structure(plan)
 
 
-def test_validate_plan_structure_unsupported_plan_with_steps():
+def test_validate_plan_structure_unsupported_operations_not_list():
+    plan = {**VALID_PLAN, "unsupported_operations": "Translate"}
+
+    with pytest.raises(ValueError, match="Unsupported operations must be a list"):
+        validate_plan_structure(plan)
+
+
+def test_validate_plan_structure_unsupported_operations_not_strings():
+    plan = {**VALID_PLAN, "unsupported_operations": [123]}
+
+    with pytest.raises(ValueError, match="Unsupported operations must contain only strings"):
+        validate_plan_structure(plan)
+
+
+def test_validate_plan_structure_unsupported_operations_mismatch():
+    plan = deepcopy(VALID_PLAN)
+    plan["unsupported_operations"] = ["Translate Hello"]
+
+    with pytest.raises(ValueError, match="Unsupported operations do not match"):
+        validate_plan_structure(plan)
+
+
+def test_validate_plan_structure_unsupported_flag_mismatch():
     plan = {
+        **UNSUPPORTED_PLAN,
+        "unsupported": False
+    }
+
+    with pytest.raises(ValueError, match="Unsupported flag does not match"):
+        validate_plan_structure(plan)
+
+
+def test_validate_plan_structure_fully_unsupported_plan_with_steps():
+    plan = {
+        **UNSUPPORTED_PLAN,
         "steps": [
             {
                 "id": "step_1",
                 "tool": "calculator",
                 "arguments": {"a": 10, "b": 5, "operation": "add"}
             }
-        ],
-        "unsupported": True
+        ]
     }
 
-    with pytest.raises(ValueError, match="Unsupported plan cannot contain execution steps"):
+    with pytest.raises(ValueError, match="Fully unsupported plan cannot contain execution steps"):
         validate_plan_structure(plan)
 
 
 def test_validate_plan_structure_supported_plan_without_steps():
-    plan = {
-        "steps": [],
-        "unsupported": False
-    }
-
-    with pytest.raises(ValueError, match="Supported plan must contain execution steps"):
-        validate_plan_structure(plan)
+    with pytest.raises(ValueError, match="Supported operations must have execution steps"):
+        validate_plan_structure(INVALID_PLAN)
 
 
 # --------------------------------------------------
-# validate_plan_intent() tests
+# validate_plan_tools() tests
 # --------------------------------------------------
 
-def test_validate_plan_intent_weather():
+def test_validate_plan_tools_weather():
+    assert validate_plan_tools(USER_INPUT, VALID_PLAN) == []
+
+
+def test_validate_plan_tools_calculation():
     plan = {
-        "steps": [
-            {
-                "id": "step_1",
-                "tool": "get_weather_by_city",
-                "arguments": {"city": "Bengaluru"}
-            }
-        ],
-        "unsupported": False
-    }
-
-    assert validate_plan_intent("What's the weather in Bengaluru?", ["weather"], plan) == []
-
-
-def test_validate_plan_intent_calculation():
-    plan = {
+        **VALID_PLAN,
         "steps": [
             {
                 "id": "step_1",
                 "tool": "calculator",
                 "arguments": {"a": 10, "b": 5, "operation": "add"}
             }
-        ],
-        "unsupported": False
+        ]
     }
 
-    assert validate_plan_intent("Calculate 10 + 5", ["calculation"], plan) == []
+    assert validate_plan_tools("Calculate 10 + 5", plan) == []
 
 
-def test_validate_plan_intent_temperature_conversion():
+def test_validate_plan_tools_temperature_conversion():
     plan = {
+        **VALID_PLAN,
         "steps": [
             {
                 "id": "step_1",
@@ -154,310 +257,92 @@ def test_validate_plan_intent_temperature_conversion():
                     "to_unit": "fahrenheit"
                 }
             }
-        ],
-        "unsupported": False
+        ]
     }
 
-    assert validate_plan_intent("Convert 25 Celsius to Fahrenheit", ["temperature_conversion"], plan) == []
+    assert validate_plan_tools(
+        "Convert 25 Celsius to Fahrenheit",
+        plan
+    ) == []
 
 
-def test_validate_plan_intent_unsupported():
+def test_validate_plan_tools_unsupported():
+    assert validate_plan_tools(
+        "Tell me a joke",
+        UNSUPPORTED_PLAN
+    ) == ["Tell me a joke"]
+
+
+def test_validate_plan_tools_unknown_tool():
     plan = {
-        "steps": [],
-        "unsupported": True
-    }
-
-    assert validate_plan_intent("Tell me a joke", ["unsupported"], plan) == ['unsupported']
-
-
-def test_validate_plan_intent_unsupported_with_steps():
-    plan = {
+        **VALID_PLAN,
         "steps": [
             {
                 "id": "step_1",
-                "tool": "calculator",
-                "arguments": {"a": 10, "b": 5, "operation": "add"}
+                "tool": "unknown_tool",
+                "arguments": {}
             }
-        ],
-        "unsupported": True
+        ]
     }
 
-    with pytest.raises(ValueError, match="Unsupported intent cannot have execution steps"):
-        validate_plan_intent("Tell me a joke", ["unsupported"], plan)
+    with pytest.raises(ValueError, match="is not available"):
+        validate_plan_tools(USER_INPUT, plan)
 
 
-def test_validate_plan_intent_supported_but_unsupported_plan():
+def test_validate_plan_tools_weather_city_not_in_request():
     plan = {
-        "steps": [],
-        "unsupported": True
-    }
-
-    with pytest.raises(ValueError, match="Supported intent cannot have an unsupported plan"):
-        validate_plan_intent("What's the weather in Bengaluru?", ["weather"], plan)
-
-
-def test_validate_plan_intent_wrong_tool():
-    plan = {
-        "steps": [
-            {
-                "id": "step_1",
-                "tool": "calculator",
-                "arguments": {"a": 10, "b": 5, "operation": "add"}
-            }
-        ],
-        "unsupported": False
-    }
-
-    with pytest.raises(ValueError, match="not allowed for intent"):
-        validate_plan_intent("What's the weather in Bengaluru?", ["weather"], plan)
-
-
-def test_validate_plan_intent_unknown_intent():
-    plan = {
-        "steps": [],
-        "unsupported": True
-    }
-
-    assert validate_plan_intent("", ["unknown"], plan) == ['unsupported']
-
-
-def test_validate_plan_intent_multiple_steps_one_wrong_tool():
-    plan = {
+        **VALID_PLAN,
         "steps": [
             {
                 "id": "step_1",
                 "tool": "get_weather_by_city",
-                "arguments": {"city": "Bengaluru"}
-            },
-            {
-                "id": "step_2",
-                "tool": "calculator",
-                "arguments": {"a": 10, "b": 5, "operation": "add"}
+                "arguments": {"city": "Mumbai"}
             }
-        ],
-        "unsupported": False
+        ]
     }
 
-    with pytest.raises(ValueError, match="not allowed for intent"):
-        validate_plan_intent("What's the weather in Bengaluru?", ["weather"], plan)
+    with pytest.raises(ValueError, match="city was not mentioned"):
+        validate_plan_tools(USER_INPUT, plan)
 
 
-# --------------------------------------------------
-# generate_validated_plan() integration tests
-# --------------------------------------------------
-
-USER_INPUT = "What is the weather in Bengaluru?"
-CONVERSATION_HISTORY = []
-TOOL_RESULT_HISTORY = []
-
-VALID_PLAN = {
-    "steps": [
-        {
-            "id": "step_1",
-            "tool": "get_weather_by_city",
-            "arguments": {"city": "Bengaluru"}
-        }
-    ],
-    "unsupported": False
-}
-
-UNSUPPORTED_PLAN = {
-    "steps": [],
-    "unsupported": True
-}
-
-
-@patch("planning.correct_execution_plan")
-@patch("planning.generate_execution_plan")
-@patch("planning.classify_intent")
-def test_generate_validated_plan_success(
-    mock_classify,
-    mock_generate,
-    mock_correct
-):
-    mock_classify.return_value = ["weather"]
-    mock_generate.return_value = VALID_PLAN
-
-    planning_result = generate_validated_plan(
-        USER_INPUT,
-        CONVERSATION_HISTORY,
-        TOOL_RESULT_HISTORY
-    )
-    plan = planning_result["plan"]
-    
-    assert plan == VALID_PLAN
-    mock_classify.assert_called_once()
-    mock_generate.assert_called_once()
-    mock_correct.assert_not_called()
-
-
-@patch("planning.correct_execution_plan")
-@patch("planning.generate_execution_plan")
-@patch("planning.classify_intent")
-def test_generate_validated_plan_corrects_invalid_structure(
-    mock_classify,
-    mock_generate,
-    mock_correct
-):
-    mock_classify.return_value = ["weather"]
-
-    invalid_plan = {
-        "steps": [],
-        "unsupported": False
+def test_validate_plan_tools_no_steps_and_not_unsupported():
+    plan = {
+        **VALID_PLAN,
+        "steps": []
     }
 
-    mock_generate.return_value = invalid_plan
-    mock_correct.return_value = VALID_PLAN
-
-    planning_result = generate_validated_plan(
-            USER_INPUT,
-            CONVERSATION_HISTORY,
-            TOOL_RESULT_HISTORY
-        )
-    plan = planning_result["plan"]
-
-    assert plan == VALID_PLAN
-    mock_correct.assert_called_once()
+    with pytest.raises(ValueError, match="Plan has no execution steps"):
+        validate_plan_tools(USER_INPUT, plan)
 
 
-@patch("planning.correct_execution_plan")
-@patch("planning.generate_execution_plan")
-@patch("planning.classify_intent")
-def test_generate_validated_plan_corrects_invalid_intent(
-    mock_classify,
-    mock_generate,
-    mock_correct
-):
-    mock_classify.return_value = ["weather"]
-
-    invalid_plan = {
+def test_validate_plan_tools_unsupported_plan_with_steps():
+    plan = {
+        **UNSUPPORTED_PLAN,
         "steps": [
             {
                 "id": "step_1",
                 "tool": "calculator",
                 "arguments": {"a": 10, "b": 5, "operation": "add"}
             }
-        ],
-        "unsupported": False
+        ]
     }
 
-    mock_generate.return_value = invalid_plan
-    mock_correct.return_value = VALID_PLAN
-
-    planning_result = generate_validated_plan(
-                USER_INPUT,
-                CONVERSATION_HISTORY,
-                TOOL_RESULT_HISTORY
-            )
-    plan = planning_result["plan"]
-    
-    assert plan == VALID_PLAN
-    mock_correct.assert_called_once()
+    with pytest.raises(ValueError, match="Plan with execution steps cannot be fully unsupported"):
+        validate_plan_tools("Tell me a joke", plan)
 
 
-@patch("planning.correct_execution_plan")
-@patch("planning.generate_execution_plan")
-@patch("planning.classify_intent")
-def test_generate_validated_plan_second_correction_succeeds(
-    mock_classify,
-    mock_generate,
-    mock_correct
-):
-    mock_classify.return_value = ["weather"]
-
-    invalid_plan = {
-        "steps": [],
-        "unsupported": False
-    }
-
-    mock_generate.return_value = invalid_plan
-    mock_correct.side_effect = [invalid_plan, VALID_PLAN]
-
-    planning_result = generate_validated_plan(
-                    USER_INPUT,
-                    CONVERSATION_HISTORY,
-                    TOOL_RESULT_HISTORY
-                )
-    plan = planning_result["plan"]
-    
-    assert plan == VALID_PLAN
-    assert mock_correct.call_count == 2
-
-
-@patch("planning.correct_execution_plan")
-@patch("planning.generate_execution_plan")
-@patch("planning.classify_intent")
-def test_generate_validated_plan_all_attempts_fail(
-    mock_classify,
-    mock_generate,
-    mock_correct
-):
-    mock_classify.return_value = ["weather"]
-
-    invalid_plan = {
-        "steps": [],
-        "unsupported": False
-    }
-
-    mock_generate.return_value = invalid_plan
-    mock_correct.return_value = invalid_plan
-
-    with pytest.raises(ValueError, match="Supported plan must contain execution steps"):
-        generate_validated_plan(
-            USER_INPUT,
-            CONVERSATION_HISTORY,
-            TOOL_RESULT_HISTORY
-        )
-
-    assert mock_correct.call_count == 2
-
-
-@patch("planning.correct_execution_plan")
-@patch("planning.generate_execution_plan")
-@patch("planning.classify_intent")
-def test_generate_validated_plan_unsupported_request(
-    mock_classify,
-    mock_generate,
-    mock_correct
-):
-    mock_classify.return_value = ["unsupported"]
-    mock_generate.return_value = UNSUPPORTED_PLAN
-
-    planning_result = generate_validated_plan(
-                    USER_INPUT,
-                    CONVERSATION_HISTORY,
-                    TOOL_RESULT_HISTORY
-                )
-    plan = planning_result["plan"]    
-
-    assert plan == UNSUPPORTED_PLAN
-    mock_correct.assert_not_called()
-
-
-@patch("planning.correct_execution_plan")
-@patch("planning.generate_execution_plan")
-@patch("planning.classify_intent")
-def test_generate_validated_plan_wrong_classified_intent(
-    mock_classify,
-    mock_generate,
-    mock_correct
-):
-    mock_classify.return_value = ["calculation"]
-    mock_generate.return_value = VALID_PLAN
-    mock_correct.return_value = VALID_PLAN
-
-    with pytest.raises(ValueError, match="not allowed for intent"):
-        generate_validated_plan(
-            USER_INPUT,
-            CONVERSATION_HISTORY,
-            TOOL_RESULT_HISTORY
-        )
-
-    assert mock_correct.call_count == 2
-    mock_classify.assert_called_once()
-
-def test_validate_plan_intent_mixed_supported_and_unsupported():
+def test_validate_plan_tools_mixed_supported_and_unsupported():
     plan = {
+        "operations": [
+            {
+                "description": "Get the weather in Mumbai",
+                "supported": True
+            },
+            {
+                "description": "Translate Hello into French",
+                "supported": False
+            }
+        ],
         "steps": [
             {
                 "id": "step_1",
@@ -465,17 +350,28 @@ def test_validate_plan_intent_mixed_supported_and_unsupported():
                 "arguments": {"city": "Mumbai"}
             }
         ],
-        "unsupported": False
+        "unsupported": False,
+        "unsupported_operations": ["Translate Hello into French"]
     }
 
-    assert validate_plan_intent(
+    assert validate_plan_tools(
         "What's the weather in Mumbai and translate Hello into French?",
-        ["weather", "unsupported"],
         plan
-    ) == ["unsupported"]
+    ) == ["Translate Hello into French"]
 
-def test_validate_plan_intent_multiple_supported():
+
+def test_validate_plan_tools_multiple_supported_operations():
     plan = {
+        "operations": [
+            {
+                "description": "Get the weather in Bengaluru",
+                "supported": True
+            },
+            {
+                "description": "Convert 25 Celsius to Fahrenheit",
+                "supported": True
+            }
+        ],
         "steps": [
             {
                 "id": "step_1",
@@ -492,34 +388,147 @@ def test_validate_plan_intent_multiple_supported():
                 }
             }
         ],
-        "unsupported": False
+        "unsupported": False,
+        "unsupported_operations": []
     }
 
-    assert validate_plan_intent(
+    assert validate_plan_tools(
         "What's the weather in Bengaluru and convert 25 Celsius to Fahrenheit?",
-        ["weather", "temperature_conversion"],
         plan
     ) == []
 
+
+# --------------------------------------------------
+# generate_validated_plan() tests
+# --------------------------------------------------
+
 @patch("planning.correct_execution_plan")
 @patch("planning.generate_execution_plan")
-@patch("planning.classify_intent")
-def test_generate_validated_plan_mixed_intents(
-    mock_classify,
-    mock_generate,
-    mock_correct
-):
-    mock_classify.return_value = ["weather", "unsupported"]
-
+def test_generate_validated_plan_success(mock_generate, mock_correct):
     mock_generate.return_value = VALID_PLAN
 
-    planning_result = generate_validated_plan(
+    result = generate_validated_plan(
         USER_INPUT,
         CONVERSATION_HISTORY,
         TOOL_RESULT_HISTORY
     )
 
-    assert planning_result["plan"] == VALID_PLAN
-    assert planning_result["unsupported_operations"] == ["unsupported"]
+    assert result["plan"] == VALID_PLAN
+    assert result["unsupported_operations"] == []
+
+    mock_generate.assert_called_once_with(
+        USER_INPUT,
+        CONVERSATION_HISTORY,
+        TOOL_RESULT_HISTORY
+    )
+    mock_correct.assert_not_called()
+
+
+@patch("planning.correct_execution_plan")
+@patch("planning.generate_execution_plan")
+def test_generate_validated_plan_corrects_invalid_structure(
+    mock_generate,
+    mock_correct
+):
+    mock_generate.return_value = INVALID_PLAN
+    mock_correct.return_value = VALID_PLAN
+
+    result = generate_validated_plan(
+        USER_INPUT,
+        CONVERSATION_HISTORY,
+        TOOL_RESULT_HISTORY
+    )
+
+    assert result["plan"] == VALID_PLAN
+    mock_correct.assert_called_once()
+
+
+@patch("planning.correct_execution_plan")
+@patch("planning.generate_execution_plan")
+def test_generate_validated_plan_second_correction_succeeds(
+    mock_generate,
+    mock_correct
+):
+    mock_generate.return_value = INVALID_PLAN
+    mock_correct.side_effect = [INVALID_PLAN, VALID_PLAN]
+
+    result = generate_validated_plan(
+        USER_INPUT,
+        CONVERSATION_HISTORY,
+        TOOL_RESULT_HISTORY
+    )
+
+    assert result["plan"] == VALID_PLAN
+    assert mock_correct.call_count == 2
+
+
+@patch("planning.correct_execution_plan")
+@patch("planning.generate_execution_plan")
+def test_generate_validated_plan_all_attempts_fail(
+    mock_generate,
+    mock_correct
+):
+    mock_generate.return_value = INVALID_PLAN
+    mock_correct.return_value = INVALID_PLAN
+
+    with pytest.raises(
+        ValueError,
+        match="Supported operations must have execution steps"
+    ):
+        generate_validated_plan(
+            USER_INPUT,
+            CONVERSATION_HISTORY,
+            TOOL_RESULT_HISTORY
+        )
+
+    assert mock_correct.call_count == MAX_RETRIES
+
+
+@patch("planning.correct_execution_plan")
+@patch("planning.generate_execution_plan")
+def test_generate_validated_plan_unsupported_request(
+    mock_generate,
+    mock_correct
+):
+    mock_generate.return_value = UNSUPPORTED_PLAN
+
+    result = generate_validated_plan(
+        "Tell me a joke",
+        CONVERSATION_HISTORY,
+        TOOL_RESULT_HISTORY
+    )
+
+    assert result["plan"] == UNSUPPORTED_PLAN
+    assert result["unsupported_operations"] == ["Tell me a joke"]
 
     mock_correct.assert_not_called()
+
+
+@patch("planning.correct_execution_plan")
+@patch("planning.generate_execution_plan")
+def test_generate_validated_plan_corrects_unknown_tool(
+    mock_generate,
+    mock_correct
+):
+    invalid_tool_plan = {
+        **VALID_PLAN,
+        "steps": [
+            {
+                "id": "step_1",
+                "tool": "unknown_tool",
+                "arguments": {}
+            }
+        ]
+    }
+
+    mock_generate.return_value = invalid_tool_plan
+    mock_correct.return_value = VALID_PLAN
+
+    result = generate_validated_plan(
+        USER_INPUT,
+        CONVERSATION_HISTORY,
+        TOOL_RESULT_HISTORY
+    )
+
+    assert result["plan"] == VALID_PLAN
+    mock_correct.assert_called_once()

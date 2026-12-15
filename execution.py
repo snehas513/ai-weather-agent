@@ -1,3 +1,4 @@
+
 import logging
 import random
 import time
@@ -14,7 +15,7 @@ from tools import get_weather_by_city, calculator, convert_temperature
 
 logger = logging.getLogger(__name__)
 
-tool_argument_schemas = {
+TOOL_ARGUMENT_SCHEMAS = {
     "calculator": {
         "expected_types": {
             "a": (int, float),
@@ -61,22 +62,24 @@ tool_argument_schemas = {
     }
 }
 
-def normalize_arguments(arguments, tool_name, tool_argument_schemas):
-    normalization = tool_argument_schemas[tool_name].get("normalization", {})
+
+def normalize_arguments(arguments, tool_name):
+    normalization = TOOL_ARGUMENT_SCHEMAS[tool_name].get("normalization", {})
 
     normalized = {}
-    
+
     for key, value in arguments.items():
-        if key in normalization:
+        if key in normalization and isinstance(value, str):
             normalized[key] = normalization[key].get(value.lower(), value)
         else:
             normalized[key] = value
 
     return normalized
 
-def validate_arguments(arguments, tool_name, tool_argument_schemas):
-    expected_types = tool_argument_schemas[tool_name].get("expected_types", {})
-    allowed_values = tool_argument_schemas[tool_name].get("allowed_values", {})
+
+def validate_arguments(arguments, tool_name):
+    expected_types = TOOL_ARGUMENT_SCHEMAS[tool_name].get("expected_types", {})
+    allowed_values = TOOL_ARGUMENT_SCHEMAS[tool_name].get("allowed_values", {})
 
     for key, expected_type in expected_types.items():
         if key not in arguments:
@@ -100,6 +103,7 @@ def validate_arguments(arguments, tool_name, tool_argument_schemas):
 
     return True
 
+
 def resolve_argument(value, results):
     if isinstance(value, dict) and "from_step" in value:
         step_id = value["from_step"]
@@ -111,6 +115,7 @@ def resolve_argument(value, results):
 
     return value
 
+
 def resolve_arguments(arguments, results):
     resolved = {}
 
@@ -119,19 +124,20 @@ def resolve_arguments(arguments, results):
 
     return resolved
 
-def execute_step(step, results, deadline):    
+
+def execute_step(step, results, deadline):
     step_id = step["id"]
     tool_name = step["tool"]
     arguments = step["arguments"]
 
     resolved_arguments = resolve_arguments(arguments, results)
 
-    if tool_name not in tool_argument_schemas:
+    if tool_name not in TOOL_ARGUMENT_SCHEMAS:
         raise ValueError(f"Unknown tool: {tool_name}")
-    
-    normalized_arguments = normalize_arguments(resolved_arguments, tool_name, tool_argument_schemas)
 
-    validate_arguments(normalized_arguments, tool_name, tool_argument_schemas)
+    normalized_arguments = normalize_arguments(resolved_arguments, tool_name)
+
+    validate_arguments(normalized_arguments, tool_name)
     breaker = circuit_breakers.get(tool_name)
 
     if breaker and not breaker.allow_request():
@@ -140,11 +146,11 @@ def execute_step(step, results, deadline):
     is_half_open_probe = (
         breaker is not None and breaker.get_state() == CircuitState.HALF_OPEN
     )
-            
+
     for attempt in range(MAX_RETRIES + 1):
 
         remaining = deadline - time.monotonic()
-        
+
         if remaining <= 0:
             if is_half_open_probe:
                 breaker.record_failure()
@@ -156,7 +162,7 @@ def execute_step(step, results, deadline):
                 breaker.record_failure()
 
             raise ExecutionTimeoutError("Execution deadline exceeded")
-               
+
         try:
             if tool_name == "get_weather_by_city":
                 result = get_weather_by_city(**normalized_arguments, deadline=deadline)
@@ -204,29 +210,30 @@ def execute_step(step, results, deadline):
             if remaining <= 0:
                 if breaker and CIRCUIT_BREAKER_FAILURE_MODE == "execution":
                     breaker.record_failure()
-                
+
                 raise ExecutionTimeoutError("Execution deadline exceeded")
-            
-            delay = random.uniform(0, 2 * (2 ** attempt)) # Exception block using full jitter.
+
+            delay = random.uniform(0, 2 * (2 ** attempt))  # Full jitter
 
             if delay >= remaining:
                 if breaker and CIRCUIT_BREAKER_FAILURE_MODE == "execution":
                     breaker.record_failure()
 
                 raise ExecutionTimeoutError("Execution deadline exceeded")
-            
+
             time.sleep(delay)
 
         except Exception:
             if is_half_open_probe:
                 breaker.record_test_failure()
             raise
-            
+
     results[step_id] = {
         "arguments": normalized_arguments,
         "result": result
     }
     return result
+
 
 def execute_plan(steps, timeout=60):
     results = {}

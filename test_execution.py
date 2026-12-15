@@ -1,4 +1,4 @@
-from execution import resolve_arguments, normalize_arguments, tool_argument_schemas, validate_arguments, execute_step, execute_plan
+from execution import resolve_arguments, normalize_arguments, validate_arguments, execute_step, execute_plan
 import pytest
 from exceptions import TransientToolError, ExecutionTimeoutError, PermanentToolError, CircuitOpenError
 import time
@@ -62,7 +62,7 @@ def test_normalize_arguments_temperature_units():
     arguments = {'value': 100, 'from_unit': 'fahrenheit', 'to_unit': 'C'}
     tool_name = "convert_temperature"
 
-    result = normalize_arguments(arguments, tool_name, tool_argument_schemas)
+    result = normalize_arguments(arguments, tool_name)
     
     assert result["value"] == 100
     assert result["from_unit"] == "fahrenheit"
@@ -72,7 +72,7 @@ def test_normalize_arguments_unknown_unit():
     arguments = {'value': 100, 'from_unit': 'rankine', 'to_unit': 'C'}
     tool_name = "convert_temperature"
 
-    result = normalize_arguments(arguments, tool_name, tool_argument_schemas)
+    result = normalize_arguments(arguments, tool_name)
     
     assert result["value"] == 100
     assert result["from_unit"] == "rankine"
@@ -86,7 +86,7 @@ def test_normalize_arguments_calculator():
     }
     tool_name = "calculator"
 
-    result = normalize_arguments(arguments, tool_name, tool_argument_schemas)
+    result = normalize_arguments(arguments, tool_name)
     
     assert result == arguments
 
@@ -98,7 +98,7 @@ def test_validate_arguments_missing_argument():
     tool_name = "calculator"
 
     with pytest.raises(ValueError):
-        validate_arguments(arguments, tool_name, tool_argument_schemas)
+        validate_arguments(arguments, tool_name)
 
 def test_validate_arguments_invalid_argument():
     arguments = {
@@ -109,7 +109,7 @@ def test_validate_arguments_invalid_argument():
     tool_name = "calculator"
 
     with pytest.raises(ValueError):
-        validate_arguments(arguments, tool_name, tool_argument_schemas)
+        validate_arguments(arguments, tool_name)
 
 def test_validate_arguments_boolean_value():
     arguments = {
@@ -120,14 +120,14 @@ def test_validate_arguments_boolean_value():
     tool_name = "calculator"
 
     with pytest.raises(ValueError):
-        validate_arguments(arguments, tool_name, tool_argument_schemas)
+        validate_arguments(arguments, tool_name)
 
 def test_validate_arguments_boolean_value_for_convert_temperature():
     arguments = {'value': False, 'from_unit': 'fahrenheit', 'to_unit': 'C'}
-    tool_name = "calculator"
+    tool_name = "convert_temperature"
 
     with pytest.raises(ValueError):
-        validate_arguments(arguments, tool_name, tool_argument_schemas)
+        validate_arguments(arguments, tool_name)
 
 
 def test_validate_arguments_invalid_allowed_values():
@@ -139,7 +139,7 @@ def test_validate_arguments_invalid_allowed_values():
     tool_name = "calculator"
 
     with pytest.raises(ValueError):
-        validate_arguments(arguments, tool_name, tool_argument_schemas)
+        validate_arguments(arguments, tool_name)
 
 def test_validate_arguments_calculator_valid():
     arguments = {
@@ -149,7 +149,7 @@ def test_validate_arguments_calculator_valid():
     }
 
     result = validate_arguments(
-        arguments, "calculator", tool_argument_schemas
+        arguments, "calculator"
     )
 
     assert result is True
@@ -528,7 +528,7 @@ def test_execute_plan_step_failure():
     assert result["success"] is False
     assert result == expected_results
 
-def test_execute_plan_step_failure():
+def test_execute_plan_timeout_before_first_step():
     steps = [
         {
             "id": "step_1",
@@ -638,3 +638,17 @@ def test_execute_plan_timeout_during_step():
                                             }
                                         }
                                     }
+
+def test_normalize_arguments_non_string_unit():
+    arguments = {
+        "value": 25,
+        "from_unit": 123,
+        "to_unit": "fahrenheit"
+    }
+
+    normalized = normalize_arguments(arguments, "convert_temperature")
+
+    assert normalized["from_unit"] == 123
+
+    with pytest.raises(ValueError, match="Invalid argument 'from_unit'"):
+        validate_arguments(normalized, "convert_temperature")

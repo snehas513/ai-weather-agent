@@ -1,12 +1,18 @@
 import threading
 import time
 
-from circuit_registry import circuit_breakers
-from exceptions import ExecutionTimeoutError, TransientToolError
-from execution import execute_step
-from circuit_breaker import CircuitState
 import pytest
 from unittest.mock import patch
+
+from circuit_breaker import CircuitState
+from circuit_registry import circuit_breakers
+from config import CIRCUIT_BREAKER_FAILURE_MODE
+from exceptions import (
+    CircuitOpenError,
+    ExecutionTimeoutError,
+    TransientToolError,
+)
+from execution import execute_step
 
 breaker = circuit_breakers["get_weather_by_city"]
 
@@ -95,11 +101,21 @@ def test_consecutive_transient_failures():
     with patch("execution.time.sleep"):
         with patch(
             "execution.get_weather_by_city",
-            side_effect=TransientToolError("Simulated weather service failure")
+            side_effect=TransientToolError(
+                "Simulated weather service failure"
+            )
         ):
-            for _ in range(3):
-                with pytest.raises(TransientToolError):
+            if CIRCUIT_BREAKER_FAILURE_MODE == "attempt":
+                with pytest.raises(CircuitOpenError):
                     execute_step(step, {}, time.monotonic() + 60)
 
-    assert breaker.failure_count == 3
+                assert breaker.failure_count == 3
+
+            else:
+                for _ in range(3):
+                    with pytest.raises(TransientToolError):
+                        execute_step(step, {}, time.monotonic() + 60)
+
+                assert breaker.failure_count == 3
+
     assert breaker.state == CircuitState.OPEN

@@ -39,3 +39,5 @@ if CIRCUIT_BREAKER_RECOVERY_TIMEOUT <= 0:
 
 if MAX_RETRIES < 0:
     raise ValueError("MAX_RETRIES cannot be negative")
+
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY")

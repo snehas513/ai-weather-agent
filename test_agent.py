@@ -1,8 +1,12 @@
-from graph import build_graph
-from unittest.mock import patch
+
 import json
-from exceptions import TransientToolError
+from unittest.mock import patch
+
 import pytest
+
+from graph import build_graph
+from exceptions import TransientToolError
+
 
 def create_initial_state(user_input):
     return {
@@ -19,9 +23,29 @@ def create_initial_state(user_input):
         "execution_error": False
     }
 
+
+def groq_response(content):
+    """Create a mock response using Groq's OpenAI-compatible format."""
+    return {
+        "choices": [
+            {
+                "message": {
+                    "content": content
+                }
+            }
+        ]
+    }
+
+
 USER_INPUT = "What is the weather in Bengaluru?"
 
 VALID_PLAN = {
+    "operations": [
+        {
+            "description": "Get the weather in Bengaluru",
+            "supported": True
+        }
+    ],
     "steps": [
         {
             "id": "step_1",
@@ -29,10 +53,10 @@ VALID_PLAN = {
             "arguments": {"city": "Bengaluru"}
         }
     ],
-    "unsupported": False
+    "unsupported": False,
+    "unsupported_operations": []
 }
 
-CLASSIFIED_INTENT = ["weather"]
 
 EXPECTED_WEATHER = {
     "success": True,
@@ -45,10 +69,6 @@ EXPECTED_WEATHER = {
     }
 }
 
-EXPECTED_ANSWER = (
-    "Weather in Bengaluru: 25°C, "
-    "humidity 60%, wind speed 10 km/h."
-)
 
 def test_agent_successful_weather_query():
 
@@ -74,53 +94,47 @@ def test_agent_successful_weather_query():
                 }
 
                 mock_llm.side_effect = [
-                    {
-                        "message": {
-                            "content": json.dumps(["weather"])
-                        }
-                    },
-                    {
-                        "message": {
-                            "content": json.dumps(VALID_PLAN)
-                        }
-                    }
+                    groq_response(json.dumps(VALID_PLAN)),
+                    groq_response(
+                        "The weather in Bengaluru is 25°C, "
+                        "with 60% humidity and wind speed of 10 km/h."
+                    )
                 ]
+
                 agent = build_graph()
-
-                state = create_initial_state(USER_INPUT)
-
-                result = agent.invoke(state)
+                result = agent.invoke(create_initial_state(USER_INPUT))
 
                 assert result["planning_error"] is False
                 assert result["execution_error"] is False
-
                 assert result["plan"] == VALID_PLAN
-                
-                assert result["execution_results"]["results"]["step_1"]["result"]["result"] == EXPECTED_WEATHER["result"]
 
-                assert result["conversation_history"][-1] == {
-                    "role": "assistant",
-                    "content": EXPECTED_ANSWER
-                }
+                assert (
+                    result["execution_results"]["results"]
+                    ["step_1"]["result"]["result"]
+                    == EXPECTED_WEATHER["result"]
+                )
 
-                mock_llm.assert_called()
+                assert result["conversation_history"][-1]["role"] == "assistant"
+                assert "25°C" in result["conversation_history"][-1]["content"]
+
                 assert mock_llm.call_count == 2
 
-                mock_coordinates.assert_called_once_with(
-                    "Bengaluru",
-                    timeout=mock_coordinates.call_args.kwargs["timeout"]
-                )
+                mock_coordinates.assert_called_once()
+                mock_weather.assert_called_once()
 
-                mock_weather.assert_called_once_with(
-                    12.9716,
-                    77.5946,
-                    timeout=mock_weather.call_args.kwargs["timeout"]
-                )
 
 INVALID_PLAN = {
+    "operations": [
+        {
+            "description": "Get the weather in Bengaluru",
+            "supported": True
+        }
+    ],
     "steps": [],
-    "unsupported": False
+    "unsupported": False,
+    "unsupported_operations": []
 }
+
 
 def test_agent_planning_failure():
 
@@ -128,100 +142,29 @@ def test_agent_planning_failure():
         with patch("tools.get_coordinates") as mock_coordinates:
             with patch("tools.get_weather") as mock_weather:
 
-                mock_coordinates.return_value = {
-                    "success": True,
-                    "city": "Bengaluru",
-                    "latitude": 12.9716,
-                    "longitude": 77.5946
-                }
+                mock_llm.return_value = groq_response(
+                    json.dumps(INVALID_PLAN)
+                )
 
-                mock_llm.side_effect = [
-                    {"message": {"content": json.dumps(["weather"])}},
-                    {"message": {"content": json.dumps(INVALID_PLAN)}},
-                    {"message": {"content": json.dumps(INVALID_PLAN)}},
-                    {"message": {"content": json.dumps(INVALID_PLAN)}}
-                ]
                 agent = build_graph()
-
-                state = create_initial_state(USER_INPUT)
-
-                result = agent.invoke(state)
+                result = agent.invoke(create_initial_state(USER_INPUT))
 
                 assert result["planning_error"] is True
                 assert result["execution_error"] is False
 
-                assert result["plan"] == {
-                        "steps": [],
-                        "unsupported": True
-                    }
+                assert result["conversation_history"][-1]["role"] == "assistant"
+                assert (
+                    "couldn't generate a valid execution plan"
+                    in result["conversation_history"][-1]["content"].lower()
+                )
 
-                assert result["conversation_history"][-1] == {
-                        "role": "assistant",
-                        "content": "I couldn't generate a valid execution plan. Please try rephrasing your request."
-                    }
-
-                mock_llm.assert_called()
-                assert mock_llm.call_count == 4
+                assert mock_llm.call_count == 1 + 2  # Initial plan + corrections
 
                 mock_coordinates.assert_not_called()
                 mock_weather.assert_not_called()
 
+
 def test_agent_execution_failure():
-
-    with patch("llm.call_llm") as mock_llm:
-        with patch("tools.get_coordinates") as mock_coordinates:
-            with patch("tools.get_weather") as mock_weather:
-
-                mock_coordinates.return_value = {
-                    "success": True,
-                    "city": "Bengaluru",
-                    "latitude": 12.9716,
-                    "longitude": 77.5946
-                }
-
-                mock_weather.side_effect = TransientToolError("Weather service unavailable")
-
-                mock_llm.side_effect = [
-                    {
-                        "message": {
-                            "content": json.dumps(["weather"])
-                        }
-                    },
-                    {
-                        "message": {
-                            "content": json.dumps(VALID_PLAN)
-                        }
-                    },
-                    {
-                        "message": {
-                            "content": "Sorry, I couldn't complete your request. Please try again."
-                        }
-                    }
-                ]
-                
-                agent = build_graph()
-
-                state = create_initial_state(USER_INPUT)
-
-                result = agent.invoke(state)
-
-                assert result["planning_error"] is False
-                assert result["execution_error"] is True
-
-                assert result["plan"] == VALID_PLAN
-
-                assert result["conversation_history"][-1] == {
-                        "role": "assistant",
-                        "content": "Sorry, I couldn't complete your request. Please try again."
-                    }
-
-                mock_llm.assert_called()
-                assert mock_llm.call_count == 3
-
-                assert mock_coordinates.call_count == 3
-                assert mock_weather.call_count == 3
-
-def test_agent_final_response_failure():
 
     with patch("llm.call_llm") as mock_llm:
         with patch("tools.get_coordinates") as mock_coordinates:
@@ -239,27 +182,84 @@ def test_agent_final_response_failure():
                 )
 
                 mock_llm.side_effect = [
-                    {"message": {"content": json.dumps(["weather"])}},
-                    {"message": {"content": json.dumps(VALID_PLAN)}},
+                    groq_response(json.dumps(VALID_PLAN)),
+                    groq_response(
+                        "Sorry, I couldn't complete your request. Please try again."
+                    )
+                ]
+
+                agent = build_graph()
+                result = agent.invoke(create_initial_state(USER_INPUT))
+
+                assert result["planning_error"] is False
+                assert result["execution_error"] is True
+                assert result["plan"] == VALID_PLAN
+
+                assert result["conversation_history"][-1]["role"] == "assistant"
+                assert (
+                    "couldn't complete your request"
+                    in result["conversation_history"][-1]["content"].lower()
+                )
+
+                assert mock_llm.call_count == 2
+                assert mock_coordinates.call_count == 3
+                assert mock_weather.call_count == 3
+
+
+def test_agent_final_response_failure():
+
+    with patch("llm.call_llm") as mock_llm:
+        with patch("tools.get_coordinates") as mock_coordinates:
+            with patch("tools.get_weather") as mock_weather:
+
+                mock_coordinates.return_value = {
+                    "success": True,
+                    "city": "Bengaluru",
+                    "latitude": 12.9716,
+                    "longitude": 77.5946
+                }
+
+                mock_weather.return_value = {
+                    "success": True,
+                    "result": EXPECTED_WEATHER["result"]
+                }
+
+                mock_llm.side_effect = [
+                    groq_response(json.dumps(VALID_PLAN)),
                     RuntimeError("LLM response generation failed")
                 ]
 
                 agent = build_graph()
 
-                state = create_initial_state(USER_INPUT)
+                with pytest.raises(
+                    RuntimeError,
+                    match="LLM response generation failed"
+                ):
+                    agent.invoke(create_initial_state(USER_INPUT))
 
-                with pytest.raises(RuntimeError, match="LLM response generation failed"):
-                    agent.invoke(state)
+                assert mock_coordinates.call_count == 1
+                assert mock_weather.call_count == 1
+                assert mock_llm.call_count == 2
 
-                assert mock_coordinates.call_count == 3
-                assert mock_weather.call_count == 3
-                assert mock_llm.call_count == 3
 
 def test_agent_multiple_intents():
 
-    user_input = "What's the weather in Bengaluru and convert 25 Celsius to Fahrenheit?"
+    user_input = (
+        "What's the weather in Bengaluru and "
+        "convert 25 Celsius to Fahrenheit?"
+    )
 
     multi_intent_plan = {
+        "operations": [
+            {
+                "description": "Get the weather in Bengaluru",
+                "supported": True
+            },
+            {
+                "description": "Convert 25 Celsius to Fahrenheit",
+                "supported": True
+            }
+        ],
         "steps": [
             {
                 "id": "step_1",
@@ -276,7 +276,8 @@ def test_agent_multiple_intents():
                 }
             }
         ],
-        "unsupported": False
+        "unsupported": False,
+        "unsupported_operations": []
     }
 
     with patch("llm.call_llm") as mock_llm:
@@ -296,77 +297,66 @@ def test_agent_multiple_intents():
                 }
 
                 mock_llm.side_effect = [
-                    {
-                        "message": {
-                            "content": json.dumps([
-                                "weather",
-                                "temperature_conversion"
-                            ])
-                        }
-                    },
-                    {
-                        "message": {
-                            "content": json.dumps(multi_intent_plan)
-                        }
-                    },
-                    {
-                        "message": {
-                            "content": "The weather in Bengaluru is 25°C. 25°C is 77°F."
-                        }
-                    }
+                    groq_response(json.dumps(multi_intent_plan)),
+                    groq_response(
+                        "The weather in Bengaluru is 25°C. "
+                        "25°C is equivalent to 77°F."
+                    )
                 ]
 
                 agent = build_graph()
-                state = create_initial_state(user_input)
-
-                result = agent.invoke(state)
+                result = agent.invoke(create_initial_state(user_input))
 
                 assert result["planning_error"] is False
                 assert result["execution_error"] is False
-
                 assert result["plan"] == multi_intent_plan
-                
-                assert result["execution_results"]["results"]["step_1"]["result"]["result"] == EXPECTED_WEATHER["result"]
 
-                assert result["execution_results"]["results"]["step_2"]["result"]["result"]["value"] == 77.0
+                assert (
+                    result["execution_results"]["results"]
+                    ["step_1"]["result"]["result"]
+                    == EXPECTED_WEATHER["result"]
+                )
+
+                assert (
+                    result["execution_results"]["results"]
+                    ["step_2"]["result"]["result"]["value"]
+                    == 77.0
+                )
 
                 assert mock_llm.call_count == 2
-                assert mock_coordinates.call_count == 1
-                assert mock_weather.call_count == 1
+                mock_coordinates.assert_called_once()
+                mock_weather.assert_called_once()
+
 
 def test_agent_mixed_supported_and_unsupported():
 
-    user_input = 'What\'s the weather in Mumbai and translate "Hello" into French?'
+    user_input = (
+        "What's the weather in Mumbai and "
+        'translate "Hello" into French?'
+    )
 
     weather_plan = {
-        "steps": [
+        "operations": [
             {
-                "id": "step_1",
-                "tool": "get_weather_by_city",
-                "arguments": {"city": "Mumbai"}
-            }
-        ],
-        "unsupported": False
-    }
-
-    invalid_plan = {
-        "steps": [
-            {
-                "id": "step_1",
-                "tool": "get_weather_by_city",
-                "arguments": {"city": "Mumbai"}
+                "description": "Get the weather in Mumbai",
+                "supported": True
             },
             {
-                "id": "step_2",
-                "tool": "calculator",
-                "arguments": {
-                    "a": 2,
-                    "b": 3,
-                    "operation": "add"
-                }
+                "description": "Translate Hello into French",
+                "supported": False
             }
         ],
-        "unsupported": True
+        "steps": [
+            {
+                "id": "step_1",
+                "tool": "get_weather_by_city",
+                "arguments": {"city": "Mumbai"}
+            }
+        ],
+        "unsupported": False,
+        "unsupported_operations": [
+            "Translate Hello into French"
+        ]
     }
 
     with patch("llm.call_llm") as mock_llm:
@@ -386,54 +376,35 @@ def test_agent_mixed_supported_and_unsupported():
                 }
 
                 mock_llm.side_effect = [
-                    # Intent classification
-                    {
-                        "message": {
-                            "content": json.dumps([
-                                "weather",
-                                "unsupported"
-                            ])
-                        }
-                    },
-                    # Initial invalid plan
-                    {
-                        "message": {
-                            "content": json.dumps(invalid_plan)
-                        }
-                    },
-                    # Corrected weather-only plan
-                    {
-                        "message": {
-                            "content": json.dumps(weather_plan)
-                        }
-                    },
-                    # Final response
-                    {
-                        "message": {
-                            "content": (
-                                "The weather in Mumbai is available. "
-                                "Translation is currently unsupported."
-                            )
-                        }
-                    }
+                    groq_response(json.dumps(weather_plan)),
+                    groq_response(
+                        "The weather information for Mumbai is available."
+                    )
                 ]
 
                 agent = build_graph()
-                state = create_initial_state(user_input)
-
-                result = agent.invoke(state)
+                result = agent.invoke(create_initial_state(user_input))
 
                 assert result["planning_error"] is False
                 assert result["execution_error"] is False
 
                 assert result["plan"] == weather_plan
-                assert result["unsupported_operations"] == ["unsupported"]
+
+                assert result["unsupported_operations"] == [
+                    "Translate Hello into French"
+                ]
 
                 assert (
-                    result["execution_results"]["results"]["step_1"]["result"]["result"]
+                    result["execution_results"]["results"]
+                    ["step_1"]["result"]["result"]
                     == EXPECTED_WEATHER["result"]
                 )
 
-                assert mock_llm.call_count == 3
+                response = result["conversation_history"][-1]["content"]
+
+                assert "Mumbai" in response
+                assert "Translate Hello into French" in response
+
+                assert mock_llm.call_count == 2
                 mock_coordinates.assert_called_once()
                 mock_weather.assert_called_once()

@@ -106,9 +106,6 @@ def response_node(state: AgentState):
     elif plan.get("unsupported"):
         answer = "Sorry, I cannot handle that request yet."
 
-    # elif state["execution_error"]:
-    #     answer = "Sorry, I couldn't complete your request. Please try again."
-
     else:
         answer = generate_final_response(
             conversation_history[-1]["content"],
