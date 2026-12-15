@@ -1,7 +1,7 @@
 import logging
 
 logging.basicConfig(
-    level=logging.DEBUG,
+    level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S"
 )
@@ -17,7 +17,8 @@ def main():
         "plan": {},
         "execution_results": {},
         "planning_error": False,
-        "execution_error": False
+        "execution_error": False,
+        "unsupported_operations": []
     }
 
     while True:

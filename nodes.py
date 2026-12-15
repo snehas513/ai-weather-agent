@@ -87,7 +87,7 @@ def execution_node(state: AgentState):
 
     return {
         "tool_result_history": tool_result_history,
-        "execution_results": results,
+        "execution_results": execution,
         "execution_error": False
     }
     
@@ -96,14 +96,16 @@ def response_node(state: AgentState):
 
     plan = state["plan"]
 
+    logger.debug("Response node state: %s", state)
+
     if state["planning_error"]:
         answer = "I couldn't generate a valid execution plan. Please try rephrasing your request."
 
     elif plan.get("unsupported"):
         answer = "Sorry, I cannot handle that request yet."
 
-    elif state["execution_error"]:
-        answer = "Sorry, I couldn't complete your request. Please try again."
+    # elif state["execution_error"]:
+    #     answer = "Sorry, I couldn't complete your request. Please try again."
 
     else:
         answer = generate_final_response(

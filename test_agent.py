@@ -45,7 +45,10 @@ EXPECTED_WEATHER = {
     }
 }
 
-EXPECTED_ANSWER = "The current temperature in Bengaluru is 25°C."
+EXPECTED_ANSWER = (
+    "Weather in Bengaluru: 25°C, "
+    "humidity 60%, wind speed 10 km/h."
+)
 
 def test_agent_successful_weather_query():
 
@@ -80,11 +83,6 @@ def test_agent_successful_weather_query():
                         "message": {
                             "content": json.dumps(VALID_PLAN)
                         }
-                    },
-                    {
-                        "message": {
-                            "content": EXPECTED_ANSWER
-                        }
                     }
                 ]
                 agent = build_graph()
@@ -98,7 +96,7 @@ def test_agent_successful_weather_query():
 
                 assert result["plan"] == VALID_PLAN
 
-                assert result["execution_results"]["step_1"] == EXPECTED_WEATHER
+                assert result["execution_results"]["results"]["step_1"] == EXPECTED_WEATHER
 
                 assert result["conversation_history"][-1] == {
                     "role": "assistant",
@@ -106,7 +104,7 @@ def test_agent_successful_weather_query():
                 }
 
                 mock_llm.assert_called()
-                assert mock_llm.call_count == 3
+                assert mock_llm.call_count == 2
 
                 mock_coordinates.assert_called_once_with(
                     "Bengaluru",
@@ -193,6 +191,11 @@ def test_agent_execution_failure():
                         "message": {
                             "content": json.dumps(VALID_PLAN)
                         }
+                    },
+                    {
+                        "message": {
+                            "content": "Sorry, I couldn't complete your request. Please try again."
+                        }
                     }
                 ]
                 
@@ -213,7 +216,7 @@ def test_agent_execution_failure():
                     }
 
                 mock_llm.assert_called()
-                assert mock_llm.call_count == 2
+                assert mock_llm.call_count == 3
 
                 assert mock_coordinates.call_count == 3
                 assert mock_weather.call_count == 3
@@ -231,15 +234,9 @@ def test_agent_final_response_failure():
                     "longitude": 77.5946
                 }
 
-                mock_weather.return_value = {
-                    "success": True,
-                    "result": {
-                        "time": "2026-12-14T12:00",
-                        "temperature": {"value": 25, "unit": "°C"},
-                        "humidity": {"value": 60, "unit": "%"},
-                        "wind_speed": {"value": 10, "unit": "km/h"}
-                    }
-                }
+                mock_weather.side_effect = TransientToolError(
+                    "Weather service unavailable"
+                )
 
                 mock_llm.side_effect = [
                     {"message": {"content": json.dumps(["weather"])}},
@@ -254,8 +251,8 @@ def test_agent_final_response_failure():
                 with pytest.raises(RuntimeError, match="LLM response generation failed"):
                     agent.invoke(state)
 
-                mock_coordinates.assert_called_once()
-                mock_weather.assert_called_once()
+                assert mock_coordinates.call_count == 3
+                assert mock_weather.call_count == 3
                 assert mock_llm.call_count == 3
 
 def test_agent_multiple_intents():
@@ -329,13 +326,13 @@ def test_agent_multiple_intents():
 
                 assert result["plan"] == multi_intent_plan
                 
-                assert result["execution_results"]["step_1"]["result"] == EXPECTED_WEATHER["result"]
+                assert result["execution_results"]["results"]["step_1"]["result"] == EXPECTED_WEATHER["result"]
 
-                assert result["execution_results"]["step_2"]["result"]["value"] == 77.0
+                assert result["execution_results"]["results"]["step_2"]["result"]["value"] == 77.0
 
-                assert mock_llm.call_count == 3
-                mock_coordinates.assert_called_once()
-                mock_weather.assert_called_once()
+                assert mock_llm.call_count == 2
+                assert mock_coordinates.call_count == 1
+                assert mock_weather.call_count == 1
 
 def test_agent_mixed_supported_and_unsupported():
 
@@ -433,10 +430,10 @@ def test_agent_mixed_supported_and_unsupported():
                 assert result["unsupported_operations"] == ["unsupported"]
 
                 assert (
-                    result["execution_results"]["step_1"]["result"]
+                    result["execution_results"]["results"]["step_1"]["result"]
                     == EXPECTED_WEATHER["result"]
                 )
 
-                assert mock_llm.call_count == 4
+                assert mock_llm.call_count == 3
                 mock_coordinates.assert_called_once()
                 mock_weather.assert_called_once()

@@ -130,6 +130,7 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
     "previous_result" or "user_previous_request".
 
     IMPORTANT:
+
     Examples are provided only to demonstrate the expected JSON structure
     and reasoning pattern.
 
@@ -139,6 +140,17 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
 
     Generate the plan using only the current request and relevant
     conversation history.
+
+    PARTIALLY SUPPORTED REQUESTS:
+
+    When a request contains both supported and unsupported operations:
+
+    - Create execution steps for every supported operation.
+    - Exclude all unsupported operations from the steps.
+    - Set unsupported=false because at least one operation is supported.
+    - Never set unsupported=true if the plan contains supported steps.
+    - Never discard valid supported steps because another operation
+      is unsupported.
 
     OUTPUT FORMAT:
 
@@ -180,6 +192,69 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
     return json.loads(response["message"]["content"])
 
 def generate_final_response(user_input, plan, results, unsupported_operations):
+
+    if results.get("success"):
+        response_parts = []
+
+        for step in plan["steps"]:
+            step_id = step["id"]
+            tool = step["tool"]
+
+            step_result = results["results"].get(step_id)
+
+            if not step_result or not step_result.get("success"):
+                continue
+
+            result = step_result["result"]
+
+            if tool == "calculator":
+                a = step["arguments"]["a"]
+                b = step["arguments"]["b"]
+
+                operation_symbols = {
+                    "add": "+",
+                    "subtract": "-",
+                    "multiply": "×",
+                    "divide": "÷"
+                }
+
+                operation = step["arguments"]["operation"]
+                symbol = operation_symbols[operation]
+
+                response_parts.append(
+                    f"{a} {symbol} {b} = {result}"
+                )
+
+            elif tool == "convert_temperature":
+                value = result["value"]
+                unit = result["unit"]
+
+                response_parts.append(
+                    f"The converted temperature is {value:.2f}° "
+                    f"{unit.capitalize()}."
+                )
+
+            elif tool == "get_weather_by_city":
+                temperature = result["temperature"]
+                humidity = result["humidity"]
+                wind_speed = result["wind_speed"]
+
+                response_parts.append(
+                    f"Weather in {result['city']}: "
+                    f"{temperature['value']}{temperature['unit']}, "
+                    f"humidity {humidity['value']}{humidity['unit']}, "
+                    f"wind speed {wind_speed['value']} "
+                    f"{wind_speed['unit']}."
+                )
+
+        if unsupported_operations:
+            response_parts.append(
+                "Some requested operations could not be handled "
+                "because they are unsupported."
+            )
+
+        return "\n".join(response_parts)
+
     prompt = f"""
     User request:
     {user_input}
@@ -193,14 +268,19 @@ def generate_final_response(user_input, plan, results, unsupported_operations):
     Unsupported operations:
     {json.dumps(unsupported_operations)}
 
-    Answer the user's request using only the execution results.
+    Generate a clear and concise response based only on the execution plan and execution results.
 
     Rules:
-    1. Report results only for operations present in the execution plan.
-    2. Do not answer or attempt operations that are absent from the execution plan.
-    3. Explicitly state that the operations listed under Unsupported operations could not be handled.
-    4. Never claim an operation was executed unless its result is present in the execution results.
-    5. Do not invent or recalculate results.
+    1. Report results only for operations included in the execution plan.
+    2. Report an operation as successful only when its step ID has a corresponding result in execution_results.results.
+    3. Never invent, recalculate, or assume results.
+    4. If execution failed, explain the failure using the error information provided.
+    5. If some operations succeeded before a failure, report those results too.
+    6. Clearly distinguish execution failures from unsupported operations.
+    7. If unsupported_operations is non-empty, explain that those operations could not be handled.
+    8. If unsupported_operations is empty, do not mention unsupported operations.
+    9. Do not claim that planned operations were executed if their results are missing.
+    10. If no operations were successfully executed, do not report successful results.
     """
 
     payload = {
@@ -244,6 +324,20 @@ def correct_execution_plan(user_input, intents, invalid_plan, validation_error):
     {str(validation_error)}
 
     Correct the invalid execution plan using the validation error.
+
+    REBUILD THE PLAN FROM THE ORIGINAL USER REQUEST:
+
+    1. Read the original user request and identify each explicitly
+       requested operation.
+    2. Match each requested operation against the classified intents.
+    3. Create steps only for explicitly requested operations that
+       have a supported classified intent.
+    4. Ignore unsupported operations completely.
+    5. Never preserve unrelated steps from the invalid plan.
+    6. Never invent operations to satisfy a classified intent.
+    7. If at least one supported operation exists, unsupported=false.
+    8. If no supported operation exists, return empty steps and
+       unsupported=true.
 
     IMPORTANT RULES:
     - The classified intents are authoritative. Do not change them.
@@ -331,7 +425,17 @@ def classify_intent(user_input, conversation_history, tool_result_history):
     This includes follow-up conversions that depend on previous results.
 
     4. unsupported
-    The request does not match any of the available capabilities.
+    The user explicitly requests an operation that cannot be performed
+    using any available capability.
+
+    A request is NOT unsupported merely because:
+    - It refers to a previous result.
+    - It uses pronouns such as "it" or "that".
+    - It omits an operand that can be resolved from tool result history.
+    - It depends on context from an earlier request.
+
+    If the requested operation matches an available capability,
+    classify it using that capability.
 
     IMPORTANT RULES:
 
@@ -340,23 +444,29 @@ def classify_intent(user_input, conversation_history, tool_result_history):
     - Return multiple categories when the request requires multiple capabilities.
     - Do not return duplicate categories.
     - Classify the current request, not previous requests.
-    - Use conversation history to understand references such as "that result",
-      "add 50 to it", or "convert that to Fahrenheit".
     - Use tool result history when a follow-up refers to a previous tool result.
     - Do not classify a request based only on unrelated previous requests.
     - Do not assume an unsupported request is supported just because a
     previous request used an available tool.
     - Identify unsupported operations separately from supported operations.
+    - Evaluate each individual operation in the current request separately.
+    - Add "unsupported" only if at least one explicitly requested operation
+    cannot be handled by the available capabilities.
+    - If every requested operation is supported, do not include "unsupported".
+    - Mentioning multiple cities, numbers, or operands does not make a
+    request unsupported.
+    - Do not classify an operation as unsupported merely because the
+    request contains multiple operations.
     - Return "unsupported" alongside supported categories when the request
     contains both supported and unsupported operations.
     - Return ["unsupported"] only when the entire request is unsupported.
     - Do not infer or invent operations that the user did not explicitly request.
 
     CONVERSATION HISTORY:
-    {json.dumps(conversation_history)}
+    {json.dumps(conversation_history[-4:])}
 
     TOOL RESULT HISTORY:
-    {json.dumps(tool_result_history)}
+    {json.dumps(tool_result_history[-3:])}
 
     CURRENT USER REQUEST:
     {user_input}

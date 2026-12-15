@@ -25,7 +25,7 @@ def validate_plan_structure(plan):
 
     return True
 
-def validate_plan_intent(intents, plan):
+def validate_plan_intent(user_input, intents, plan):
 
     allowed_tools = {
         "weather": {"get_weather_by_city"},
@@ -67,8 +67,16 @@ def validate_plan_intent(intents, plan):
         if step["tool"] not in allowed_tools_for_plan:
             raise ValueError(f"Tool '{step['tool']}' is not allowed for intents '{intents}'")
 
+        if step["tool"] == "get_weather_by_city":
+            city = step["arguments"]["city"]
+
+            if city.lower() not in user_input.lower():
+                raise ValueError(
+                    f"Weather requested for '{city}', but that city was not mentioned in the user request"
+                )    
+            
     return unsupported_intents
-        
+            
 def generate_validated_plan(user_input, conversation_history, tool_result_history):
     max_retries = 2
 
@@ -91,7 +99,7 @@ def generate_validated_plan(user_input, conversation_history, tool_result_histor
 
         try:
             validate_plan_structure(plan)
-            unsupported_operations = validate_plan_intent(intents, plan)
+            unsupported_operations = validate_plan_intent(user_input, intents, plan)
 
             return {
                 "plan": plan,

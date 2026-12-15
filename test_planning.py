@@ -124,7 +124,7 @@ def test_validate_plan_intent_weather():
         "unsupported": False
     }
 
-    assert validate_plan_intent(["weather"], plan) == []
+    assert validate_plan_intent("What's the weather in Bengaluru?", ["weather"], plan) == []
 
 
 def test_validate_plan_intent_calculation():
@@ -139,7 +139,7 @@ def test_validate_plan_intent_calculation():
         "unsupported": False
     }
 
-    assert validate_plan_intent(["calculation"], plan) == []
+    assert validate_plan_intent("Calculate 10 + 5", ["calculation"], plan) == []
 
 
 def test_validate_plan_intent_temperature_conversion():
@@ -158,7 +158,7 @@ def test_validate_plan_intent_temperature_conversion():
         "unsupported": False
     }
 
-    assert validate_plan_intent(["temperature_conversion"], plan) == []
+    assert validate_plan_intent("Convert 25 Celsius to Fahrenheit", ["temperature_conversion"], plan) == []
 
 
 def test_validate_plan_intent_unsupported():
@@ -167,7 +167,7 @@ def test_validate_plan_intent_unsupported():
         "unsupported": True
     }
 
-    assert validate_plan_intent(["unsupported"], plan) == ['unsupported']
+    assert validate_plan_intent("Tell me a joke", ["unsupported"], plan) == ['unsupported']
 
 
 def test_validate_plan_intent_unsupported_with_steps():
@@ -183,7 +183,7 @@ def test_validate_plan_intent_unsupported_with_steps():
     }
 
     with pytest.raises(ValueError, match="Unsupported intent cannot have execution steps"):
-        validate_plan_intent(["unsupported"], plan)
+        validate_plan_intent("Tell me a joke", ["unsupported"], plan)
 
 
 def test_validate_plan_intent_supported_but_unsupported_plan():
@@ -193,7 +193,7 @@ def test_validate_plan_intent_supported_but_unsupported_plan():
     }
 
     with pytest.raises(ValueError, match="Supported intent cannot have an unsupported plan"):
-        validate_plan_intent(["weather"], plan)
+        validate_plan_intent("What's the weather in Bengaluru?", ["weather"], plan)
 
 
 def test_validate_plan_intent_wrong_tool():
@@ -209,7 +209,7 @@ def test_validate_plan_intent_wrong_tool():
     }
 
     with pytest.raises(ValueError, match="not allowed for intent"):
-        validate_plan_intent(["weather"], plan)
+        validate_plan_intent("What's the weather in Bengaluru?", ["weather"], plan)
 
 
 def test_validate_plan_intent_unknown_intent():
@@ -218,7 +218,7 @@ def test_validate_plan_intent_unknown_intent():
         "unsupported": True
     }
 
-    assert validate_plan_intent(["unknown"], plan) == ['unsupported']
+    assert validate_plan_intent("", ["unknown"], plan) == ['unsupported']
 
 
 def test_validate_plan_intent_multiple_steps_one_wrong_tool():
@@ -239,7 +239,7 @@ def test_validate_plan_intent_multiple_steps_one_wrong_tool():
     }
 
     with pytest.raises(ValueError, match="not allowed for intent"):
-        validate_plan_intent(["weather"], plan)
+        validate_plan_intent("What's the weather in Bengaluru?", ["weather"], plan)
 
 
 # --------------------------------------------------
@@ -469,6 +469,7 @@ def test_validate_plan_intent_mixed_supported_and_unsupported():
     }
 
     assert validate_plan_intent(
+        "What's the weather in Mumbai and translate Hello into French?",
         ["weather", "unsupported"],
         plan
     ) == ["unsupported"]
@@ -495,6 +496,7 @@ def test_validate_plan_intent_multiple_supported():
     }
 
     assert validate_plan_intent(
+        "What's the weather in Bengaluru and convert 25 Celsius to Fahrenheit?",
         ["weather", "temperature_conversion"],
         plan
     ) == []
