@@ -621,6 +621,46 @@ def test_validate_plan_structure_invalid_step_id_type():
     with pytest.raises(ValueError, match="Step ID must be a non-empty string"):
         validate_plan_structure(plan)
 
+@patch("planning.correct_execution_plan")
+@patch("planning.generate_execution_plan")
+@patch("planning.review_execution_plan")
+def test_generate_validated_plan_corrects_semantic_mismatch(
+    mock_review,
+    mock_generate,
+    mock_correct
+):
+    invalid_semantic_plan = deepcopy(VALID_PLAN)
+
+    invalid_semantic_plan["operations"][0]["description"] = (
+        "Get the weather in Mumbai"
+    )
+
+    mock_generate.return_value = invalid_semantic_plan
+    mock_correct.return_value = VALID_PLAN
+
+    mock_review.side_effect = [
+        {
+            "valid": False,
+            "reason": "The operation description mentions Mumbai instead of Bengaluru."
+        },
+        {
+            "valid": True,
+            "reason": "The corrected plan represents the request."
+        }
+    ]
+
+    result = generate_validated_plan(
+        USER_INPUT,
+        CONVERSATION_HISTORY,
+        TOOL_RESULT_HISTORY
+    )
+
+    assert result["plan"] == VALID_PLAN
+
+    assert mock_review.call_count == 2
+
+    mock_correct.assert_called_once()
+
 # --------------------------------------------------
 # validate_semantic_review() tests
 # --------------------------------------------------
