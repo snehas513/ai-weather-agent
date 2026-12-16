@@ -68,6 +68,30 @@ def validate_plan_structure(plan):
     if len(step_ids) != len(set(step_ids)):
         raise ValueError("Duplicate step ID")
 
+    # Validate step dependencies
+    step_positions = {
+        step["id"]: index
+        for index, step in enumerate(plan["steps"])
+    }
+
+    for index, step in enumerate(plan["steps"]):
+        for value in step["arguments"].values():
+            if isinstance(value, dict) and "from_step" in value:
+                dependency_id = value["from_step"]
+
+                if not isinstance(dependency_id, str) or not dependency_id.strip():
+                    raise ValueError("Invalid step dependency ID")
+
+                if dependency_id not in step_positions:
+                    raise ValueError(
+                        f"Referenced step does not exist: {dependency_id}"
+                    )
+
+                if step_positions[dependency_id] >= index:
+                    raise ValueError(
+                        f"Step dependency must reference an earlier step: {dependency_id}"
+                    )
+                
     # Validate unsupported flag
     if not isinstance(plan["unsupported"], bool):
         raise ValueError("Unsupported must be a boolean")

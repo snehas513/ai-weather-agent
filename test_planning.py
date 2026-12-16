@@ -223,6 +223,110 @@ def test_validate_plan_structure_supported_plan_without_steps():
     with pytest.raises(ValueError, match="Supported operations must have execution steps"):
         validate_plan_structure(INVALID_PLAN)
 
+def test_validate_plan_structure_valid_dependencies():
+    plan = deepcopy(VALID_PLAN)
+
+    plan["operations"] = [
+        {"description": "Calculate 100 + 2", "supported": True},
+        {"description": "Get weather in Bengaluru", "supported": True},
+        {"description": "Add 20 to calculation result", "supported": True}
+    ]
+
+    plan["steps"] = [
+        {
+            "id": "step_1",
+            "tool": "calculator",
+            "arguments": {
+                "a": 100,
+                "b": 2,
+                "operation": "add"
+            }
+        },
+        {
+            "id": "step_2",
+            "tool": "get_weather_by_city",
+            "arguments": {
+                "city": "Bengaluru"
+            }
+        },
+        {
+            "id": "step_3",
+            "tool": "calculator",
+            "arguments": {
+                "a": {"from_step": "step_1"},
+                "b": 20,
+                "operation": "add"
+            }
+        }
+    ]
+
+    assert validate_plan_structure(plan) is True
+
+def test_validate_plan_structure_missing_dependency():
+    plan = deepcopy(VALID_PLAN)
+
+    plan["steps"][0]["arguments"]["a"] = {
+        "from_step": "step_99"
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="Referenced step does not exist"
+    ):
+        validate_plan_structure(plan)
+
+def test_validate_plan_structure_later_step_dependency():
+    plan = deepcopy(VALID_PLAN)
+
+    plan["steps"] = [
+        {
+            "id": "step_1",
+            "tool": "calculator",
+            "arguments": {
+                "a": {"from_step": "step_2"},
+                "b": 5,
+                "operation": "add"
+            }
+        },
+        {
+            "id": "step_2",
+            "tool": "calculator",
+            "arguments": {
+                "a": 10,
+                "b": 20,
+                "operation": "add"
+            }
+        }
+    ]
+
+    with pytest.raises(
+        ValueError,
+        match="Step dependency must reference an earlier step"
+    ):
+        validate_plan_structure(plan)
+
+def test_validate_plan_structure_self_dependency():
+    plan = deepcopy(VALID_PLAN)
+
+    plan["steps"][0]["arguments"]["a"] = {
+        "from_step": "step_1"
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="Step dependency must reference an earlier step"
+    ):
+        validate_plan_structure(plan)
+
+def test_validate_plan_structure_invalid_dependency_id():
+    plan = deepcopy(VALID_PLAN)
+
+    plan["steps"][0]["arguments"]["a"] = {
+        "from_step": ""
+    }
+
+    with pytest.raises(ValueError, match="Invalid step dependency ID"):
+        validate_plan_structure(plan)
 
 # --------------------------------------------------
 # validate_plan_tools() tests
