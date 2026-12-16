@@ -41,6 +41,27 @@ def validate_plan_structure(plan):
     if not isinstance(plan["steps"], list):
         raise ValueError("Plan steps must be a list")
 
+    for step in plan["steps"]:
+        if not isinstance(step, dict):
+            raise ValueError("Each step must be a dictionary")
+
+        if set(step.keys()) != {"id", "tool", "arguments"}:
+            raise ValueError("Invalid step keys")
+
+        if not isinstance(step["id"], str) or not step["id"].strip():
+            raise ValueError("Step ID must be a non-empty string")
+
+        if not isinstance(step["tool"], str) or not step["tool"].strip():
+            raise ValueError("Step tool must be a non-empty string")
+
+        if not isinstance(step["arguments"], dict):
+            raise ValueError("Step arguments must be a dictionary")
+
+    step_ids = [step.get("id") for step in plan["steps"] if isinstance(step, dict)]
+
+    if len(step_ids) != len(set(step_ids)):
+        raise ValueError("Duplicate step ID")
+
     # Validate unsupported flag
     if not isinstance(plan["unsupported"], bool):
         raise ValueError("Unsupported must be a boolean")

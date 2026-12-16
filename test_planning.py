@@ -532,3 +532,54 @@ def test_generate_validated_plan_corrects_unknown_tool(
 
     assert result["plan"] == VALID_PLAN
     mock_correct.assert_called_once()
+
+def test_validate_plan_structure_invalid_step_arguments():
+    plan = deepcopy(VALID_PLAN)
+    plan["steps"][0]["arguments"] = "invalid"
+
+    with  pytest.raises(ValueError, match="Step arguments must be a dictionary"):
+        validate_plan_structure(plan)
+
+def test_validate_plan_structure_duplicate_step_ids():
+    plan = deepcopy(VALID_PLAN)
+
+    second_step = deepcopy(plan["steps"][0])
+    second_step["tool"] = "calculator"
+    second_step["arguments"] = {
+        "a": 10,
+        "b": 20,
+        "operation": "add"
+    }
+
+    plan["steps"].append(second_step)
+
+    with pytest.raises(ValueError, match="Duplicate step ID"):
+        validate_plan_structure(plan)
+
+def test_validate_plan_structure_empty_step_id():
+    plan = deepcopy(VALID_PLAN)
+    plan["steps"][0]["id"] = ""
+
+    with pytest.raises(ValueError, match="Step ID must be a non-empty string"):
+        validate_plan_structure(plan)
+
+def test_validate_plan_structure_missing_step_tool():
+    plan = deepcopy(VALID_PLAN)
+    del plan["steps"][0]["tool"]
+
+    with pytest.raises(ValueError, match="Invalid step keys"):
+        validate_plan_structure(plan)
+
+def test_validate_plan_structure_invalid_step_tool_type():
+    plan = deepcopy(VALID_PLAN)
+    plan["steps"][0]["tool"] = 123
+
+    with pytest.raises(ValueError, match="Step tool must be a non-empty string"):
+        validate_plan_structure(plan)
+
+def test_validate_plan_structure_invalid_step_id_type():
+    plan = deepcopy(VALID_PLAN)
+    plan["steps"][0]["id"] = 123
+
+    with pytest.raises(ValueError, match="Step ID must be a non-empty string"):
+        validate_plan_structure(plan)
