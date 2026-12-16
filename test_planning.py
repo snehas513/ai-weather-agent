@@ -6,9 +6,12 @@ from copy import deepcopy
 from planning import (
     validate_plan_structure,
     validate_plan_tools,
+    validate_semantic_review,
     generate_validated_plan
 )
 from config import MAX_RETRIES
+from exceptions import SemanticReviewError
+
 
 
 # --------------------------------------------------
@@ -404,8 +407,14 @@ def test_validate_plan_tools_multiple_supported_operations():
 
 @patch("planning.correct_execution_plan")
 @patch("planning.generate_execution_plan")
-def test_generate_validated_plan_success(mock_generate, mock_correct):
+@patch("planning.review_execution_plan")
+def test_generate_validated_plan_success(mock_review, mock_generate, mock_correct):
     mock_generate.return_value = VALID_PLAN
+
+    mock_review.return_value = {
+        "valid": True,
+        "reason": "The plan correctly represents the request."
+    }
 
     result = generate_validated_plan(
         USER_INPUT,
@@ -426,13 +435,18 @@ def test_generate_validated_plan_success(mock_generate, mock_correct):
 
 @patch("planning.correct_execution_plan")
 @patch("planning.generate_execution_plan")
+@patch("planning.review_execution_plan")
 def test_generate_validated_plan_corrects_invalid_structure(
+    mock_review,
     mock_generate,
     mock_correct
 ):
     mock_generate.return_value = INVALID_PLAN
     mock_correct.return_value = VALID_PLAN
-
+    mock_review.return_value = {
+        "valid": True,
+        "reason": "The plan correctly represents the request."
+    }
     result = generate_validated_plan(
         USER_INPUT,
         CONVERSATION_HISTORY,
@@ -445,12 +459,18 @@ def test_generate_validated_plan_corrects_invalid_structure(
 
 @patch("planning.correct_execution_plan")
 @patch("planning.generate_execution_plan")
+@patch("planning.review_execution_plan")
 def test_generate_validated_plan_second_correction_succeeds(
+    mock_review,
     mock_generate,
     mock_correct
 ):
     mock_generate.return_value = INVALID_PLAN
     mock_correct.side_effect = [INVALID_PLAN, VALID_PLAN]
+    mock_review.return_value = {
+        "valid": True,
+        "reason": "The plan correctly represents the request."
+    }
 
     result = generate_validated_plan(
         USER_INPUT,
@@ -483,14 +503,20 @@ def test_generate_validated_plan_all_attempts_fail(
 
     assert mock_correct.call_count == MAX_RETRIES
 
-
 @patch("planning.correct_execution_plan")
 @patch("planning.generate_execution_plan")
+@patch("planning.review_execution_plan")
 def test_generate_validated_plan_unsupported_request(
+    mock_review,
     mock_generate,
     mock_correct
 ):
     mock_generate.return_value = UNSUPPORTED_PLAN
+
+    mock_review.return_value = {
+        "valid": True,
+        "reason": "The request is correctly classified as unsupported."
+    }
 
     result = generate_validated_plan(
         "Tell me a joke",
@@ -498,6 +524,7 @@ def test_generate_validated_plan_unsupported_request(
         TOOL_RESULT_HISTORY
     )
 
+    print(result)
     assert result["plan"] == UNSUPPORTED_PLAN
     assert result["unsupported_operations"] == ["Tell me a joke"]
 
@@ -506,7 +533,9 @@ def test_generate_validated_plan_unsupported_request(
 
 @patch("planning.correct_execution_plan")
 @patch("planning.generate_execution_plan")
+@patch("planning.review_execution_plan")
 def test_generate_validated_plan_corrects_unknown_tool(
+    mock_review,
     mock_generate,
     mock_correct
 ):
@@ -523,6 +552,10 @@ def test_generate_validated_plan_corrects_unknown_tool(
 
     mock_generate.return_value = invalid_tool_plan
     mock_correct.return_value = VALID_PLAN
+    mock_review.return_value = {
+        "valid": True,
+        "reason": "The request is correctly classified as unsupported."
+    }
 
     result = generate_validated_plan(
         USER_INPUT,
@@ -532,6 +565,10 @@ def test_generate_validated_plan_corrects_unknown_tool(
 
     assert result["plan"] == VALID_PLAN
     mock_correct.assert_called_once()
+
+# --------------------------------------------------
+# validate_plan_structure() tests
+# --------------------------------------------------
 
 def test_validate_plan_structure_invalid_step_arguments():
     plan = deepcopy(VALID_PLAN)
@@ -583,3 +620,87 @@ def test_validate_plan_structure_invalid_step_id_type():
 
     with pytest.raises(ValueError, match="Step ID must be a non-empty string"):
         validate_plan_structure(plan)
+
+# --------------------------------------------------
+# validate_semantic_review() tests
+# --------------------------------------------------
+
+def test_validate_semantic_review_valid():
+
+    review = {
+        "valid": True,
+        "reason": "The plan correctly represents the request."
+    }
+
+    validate_semantic_review(review)
+
+
+def test_validate_semantic_review_invalid_type():
+
+    with pytest.raises(ValueError, match="JSON object"):
+        validate_semantic_review(["invalid"])
+
+
+def test_validate_semantic_review_missing_key():
+
+    review = {"valid": True}
+
+    with pytest.raises(ValueError, match="exactly"):
+        validate_semantic_review(review)
+
+
+def test_validate_semantic_review_extra_key():
+
+    review = {
+        "valid": True,
+        "reason": "Looks correct.",
+        "confidence": 0.9
+    }
+
+    with pytest.raises(ValueError, match="exactly"):
+        validate_semantic_review(review)
+
+
+def test_validate_semantic_review_invalid_valid_type():
+
+    review = {
+        "valid": "yes",
+        "reason": "Looks correct."
+    }
+
+    with pytest.raises(ValueError, match="boolean"):
+        validate_semantic_review(review)
+
+
+def test_validate_semantic_review_empty_reason():
+
+    review = {
+        "valid": False,
+        "reason": "  "
+    }
+
+    with pytest.raises(ValueError, match="non-empty string"):
+        validate_semantic_review(review)
+
+@patch("planning.correct_execution_plan")
+@patch("planning.generate_execution_plan")
+@patch("planning.review_execution_plan")
+def test_generate_validated_plan_semantic_review_failure(
+    mock_review,
+    mock_generate,
+    mock_correct
+):
+    mock_generate.return_value = VALID_PLAN
+
+    mock_review.side_effect = SemanticReviewError(
+        "Invalid semantic review response"
+    )
+
+    with pytest.raises(SemanticReviewError):
+        generate_validated_plan(
+            USER_INPUT,
+            CONVERSATION_HISTORY,
+            TOOL_RESULT_HISTORY
+        )
+
+    mock_correct.assert_not_called()

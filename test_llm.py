@@ -1,12 +1,12 @@
 import json
 from unittest.mock import patch, MagicMock
 
-from llm import call_llm
+from llm import call_llm, review_execution_plan
 from urllib.error import HTTPError
 import pytest
 
 from config import MAX_RETRIES
-from exceptions import PermanentToolError, TransientToolError
+from exceptions import PermanentToolError, TransientToolError, SemanticReviewError
 from urllib.error import URLError
 
 def test_call_llm_success():
@@ -141,3 +141,138 @@ def test_call_llm_http_429_retry_exhausted():
 
     assert mock_urlopen.call_count == MAX_RETRIES + 1
     assert mock_sleep.call_count == MAX_RETRIES
+
+@patch("llm.call_llm")
+def test_review_execution_plan_valid_response(mock_call_llm):
+
+    mock_call_llm.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": """
+                    {
+                        "valid": true,
+                        "reason": "The plan correctly represents the requested calculation."
+                    }
+                    """
+                }
+            }
+        ]
+    }
+
+    user_input = "Calculate 10 + 5."
+
+    plan = {
+        "operations": [
+            {"description": "Calculate 10 + 5.", "supported": True}
+        ],
+        "steps": [
+            {
+                "id": "step_1",
+                "tool": "calculator",
+                "arguments": {
+                    "a": 10,
+                    "b": 5,
+                    "operation": "add"
+                }
+            }
+        ],
+        "unsupported": False,
+        "unsupported_operations": []
+    }
+
+    result = review_execution_plan(user_input, plan)
+
+    assert result == {
+        "valid": True,
+        "reason": "The plan correctly represents the requested calculation."
+    }
+
+    mock_call_llm.assert_called_once()
+
+@patch("llm.call_llm")
+def test_review_execution_plan_invalid_response(mock_call_llm):
+
+    mock_call_llm.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": """
+                    {
+                        "valid": false,
+                        "reason": "The request asks for multiplication, but the plan uses addition."
+                    }
+                    """
+                }
+            }
+        ]
+    }
+
+    user_input = "Calculate 10 + 5."
+
+    plan = {
+        "operations": [
+            {"description": "Calculate 10 * 5.", "supported": True}
+        ],
+        "steps": [
+            {
+                "id": "step_1",
+                "tool": "calculator",
+                "arguments": {
+                    "a": 10,
+                    "b": 5,
+                    "operation": "add"
+                }
+            }
+        ],
+        "unsupported": False,
+        "unsupported_operations": []
+    }
+
+    result = review_execution_plan(user_input, plan)
+
+    assert result == {
+        "valid": False,
+        "reason": "The request asks for multiplication, but the plan uses addition."
+    }
+
+    mock_call_llm.assert_called_once()
+
+@patch("llm.call_llm")
+def test_review_execution_plan_invalid_json(mock_call_llm):
+
+    mock_call_llm.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": "invalid json"
+                }
+            }
+        ]
+    }
+
+    user_input = "Calculate 10 + 5."
+    
+    plan = {
+        "operations": [
+            {"description": "Calculate 10 + 5.", "supported": True}
+        ],
+        "steps": [
+            {
+                "id": "step_1",
+                "tool": "calculator",
+                "arguments": {
+                    "a": 10,
+                    "b": 5,
+                    "operation": "add"
+                }
+            }
+        ],
+        "unsupported": False,
+        "unsupported_operations": []
+    }
+
+    with pytest.raises(SemanticReviewError):
+        review_execution_plan(user_input, plan)
+
+

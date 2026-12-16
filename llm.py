@@ -5,7 +5,7 @@ from urllib.error import HTTPError, URLError
 import time
 
 from config import GROQ_API_KEY, MAX_RETRIES
-from exceptions import TransientToolError, PermanentToolError
+from exceptions import TransientToolError, PermanentToolError, SemanticReviewError
 from schemas import weather_tool, calculator_tool, temperature_tool
 
 logger = logging.getLogger(__name__)
@@ -95,24 +95,6 @@ def call_llm(prompt, json_mode=False):
         )
 
         time.sleep(retry_delay)
-
-def extract_response_text(response):
-
-    try:
-        content = response["choices"][0]["message"]["content"]
-
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError("Empty response content")
-
-        return content
-
-    except (KeyError, IndexError, TypeError, ValueError) as error:
-        logger.error("Unexpected Groq response: %s", response)
-
-        raise PermanentToolError(
-            "Groq returned an unexpected or empty response."
-        ) from error
-
 
 def generate_execution_plan(user_input, conversation_history, tool_result_history):
 
@@ -349,7 +331,6 @@ def generate_final_response(user_input, plan, results, unsupported_operations):
 
     return "\n\n".join(response_parts)
 
-
 def correct_execution_plan(user_input, invalid_plan, validation_error):
 
     prompt = f"""
@@ -436,6 +417,80 @@ def correct_execution_plan(user_input, invalid_plan, validation_error):
     logger.debug("Raw correction response: %s", content)
 
     return parse_json_response(content)
+
+def review_execution_plan(user_input, plan):
+
+    prompt = f"""
+    You are an execution-plan semantic reviewer.
+
+    Your job is to determine whether the generated execution plan
+    accurately represents the original user request.
+
+    ORIGINAL USER REQUEST:
+    {user_input}
+
+    GENERATED EXECUTION PLAN:
+    {json.dumps(plan)}
+
+    REVIEW CHECKS:
+
+    1. Every explicitly requested operation is represented.
+    2. No unrelated operations are introduced.
+    3. All numbers and operands are preserved.
+    4. Mathematical operators are correct.
+    5. Mathematical precedence and parentheses are respected.
+    6. Operations are ordered correctly.
+    7. Step dependencies reference the correct previous results.
+    8. Supported and unsupported operations are classified correctly.
+    9. Unsupported operations do not have execution steps.
+
+    IMPORTANT:
+    - Evaluate the plan against the original user request.
+    - Do not judge correctness based only on the operation descriptions.
+    - Inspect the actual execution steps and arguments.
+    - Do not correct or rewrite the plan.
+    - Do not assume that a structurally valid plan is semantically correct.
+
+    OUTPUT FORMAT:
+
+    Return only a JSON object with exactly two keys:
+    - valid: boolean
+    - reason: concise explanation of the verdict.
+
+    If the plan is correct, valid must be true.
+    If any semantic mismatch exists, valid must be false.
+
+    Return only valid JSON.
+    """
+
+    response = call_llm(prompt, json_mode=True)
+    content = extract_response_text(response)
+
+    logger.debug("Raw semantic review response: %s", content)
+
+    try:
+        return parse_json_response(content)
+    except ValueError as error:
+        raise SemanticReviewError(
+            f"Invalid semantic review response: {error}"
+        ) from error
+
+def extract_response_text(response):
+
+    try:
+        content = response["choices"][0]["message"]["content"]
+
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Empty response content")
+
+        return content
+
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        logger.error("Unexpected Groq response: %s", response)
+
+        raise PermanentToolError(
+            "Groq returned an unexpected or empty response."
+        ) from error
 
 def parse_json_response(content):
     try:

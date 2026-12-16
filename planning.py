@@ -1,6 +1,12 @@
 import logging
 
-from llm import generate_execution_plan, correct_execution_plan, AVAILABLE_TOOLS
+from llm import (
+  generate_execution_plan, 
+  correct_execution_plan, 
+  AVAILABLE_TOOLS, 
+  review_execution_plan
+)
+
 from config import MAX_RETRIES
 
 logger = logging.getLogger(__name__)
@@ -141,6 +147,22 @@ def validate_plan_tools(user_input, plan):
 
     return plan["unsupported_operations"]
 
+def validate_semantic_review(review):
+
+    if not isinstance(review, dict):
+        raise ValueError("Semantic review must be a JSON object")
+
+    if set(review.keys()) != {"valid", "reason"}:
+        raise ValueError(
+            "Semantic review must contain exactly 'valid' and 'reason'"
+        )
+
+    if not isinstance(review["valid"], bool):
+        raise ValueError("'valid' must be a boolean")
+
+    if not isinstance(review["reason"], str) or not review["reason"].strip():
+        raise ValueError("'reason' must be a non-empty string")
+
 def generate_validated_plan(user_input, conversation_history, tool_result_history):
 
     plan = None
@@ -167,6 +189,13 @@ def generate_validated_plan(user_input, conversation_history, tool_result_histor
             validate_plan_structure(plan)
 
             unsupported_operations = validate_plan_tools(user_input, plan)
+
+            review = review_execution_plan(user_input, plan)
+
+            validate_semantic_review(review)
+
+            if not review["valid"]:
+                raise ValueError(review["reason"])
 
             return {
                 "plan": plan,

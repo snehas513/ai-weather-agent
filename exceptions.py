@@ -9,3 +9,6 @@ class ExecutionTimeoutError(Exception):
 
 class CircuitOpenError(Exception):
     pass
+
+class SemanticReviewError(Exception):
+    pass

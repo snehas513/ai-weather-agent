@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from graph import build_graph
-from exceptions import TransientToolError
+from exceptions import TransientToolError, SemanticReviewError
 
 
 def create_initial_state(user_input):
@@ -95,6 +95,10 @@ def test_agent_successful_weather_query():
 
                 mock_llm.side_effect = [
                     groq_response(json.dumps(VALID_PLAN)),
+                    groq_response(json.dumps({
+                        "valid": True,
+                        "reason": "The plan correctly represents the request."
+                    })),
                     groq_response(
                         "The weather in Bengaluru is 25°C, "
                         "with 60% humidity and wind speed of 10 km/h."
@@ -117,7 +121,7 @@ def test_agent_successful_weather_query():
                 assert result["conversation_history"][-1]["role"] == "assistant"
                 assert "25°C" in result["conversation_history"][-1]["content"]
 
-                assert mock_llm.call_count == 2
+                assert mock_llm.call_count == 3
 
                 mock_coordinates.assert_called_once()
                 mock_weather.assert_called_once()
@@ -183,6 +187,10 @@ def test_agent_execution_failure():
 
                 mock_llm.side_effect = [
                     groq_response(json.dumps(VALID_PLAN)),
+                    groq_response(json.dumps({
+                        "valid": True,
+                        "reason": "The plan correctly represents the request."
+                    })),
                     groq_response(
                         "Sorry, I couldn't complete your request. Please try again."
                     )
@@ -201,7 +209,7 @@ def test_agent_execution_failure():
                     in result["conversation_history"][-1]["content"].lower()
                 )
 
-                assert mock_llm.call_count == 2
+                assert mock_llm.call_count == 3
                 assert mock_coordinates.call_count == 3
                 assert mock_weather.call_count == 3
 
@@ -226,6 +234,10 @@ def test_agent_final_response_failure():
 
                 mock_llm.side_effect = [
                     groq_response(json.dumps(VALID_PLAN)),
+                    groq_response(json.dumps({
+                        "valid": True,
+                        "reason": "The plan correctly represents the request."
+                    })),
                     RuntimeError("LLM response generation failed")
                 ]
 
@@ -239,7 +251,7 @@ def test_agent_final_response_failure():
 
                 assert mock_coordinates.call_count == 1
                 assert mock_weather.call_count == 1
-                assert mock_llm.call_count == 2
+                assert mock_llm.call_count == 3
 
 
 def test_agent_multiple_intents():
@@ -298,6 +310,10 @@ def test_agent_multiple_intents():
 
                 mock_llm.side_effect = [
                     groq_response(json.dumps(multi_intent_plan)),
+                    groq_response(json.dumps({
+                        "valid": True,
+                        "reason": "The plan correctly represents the request."
+                    })),
                     groq_response(
                         "The weather in Bengaluru is 25°C. "
                         "25°C is equivalent to 77°F."
@@ -323,7 +339,7 @@ def test_agent_multiple_intents():
                     == 77.0
                 )
 
-                assert mock_llm.call_count == 2
+                assert mock_llm.call_count == 3
                 mock_coordinates.assert_called_once()
                 mock_weather.assert_called_once()
 
@@ -377,6 +393,10 @@ def test_agent_mixed_supported_and_unsupported():
 
                 mock_llm.side_effect = [
                     groq_response(json.dumps(weather_plan)),
+                    groq_response(json.dumps({
+                        "valid": True,
+                        "reason": "The plan correctly represents the request."
+                    })),
                     groq_response(
                         "The weather information for Mumbai is available."
                     )
@@ -405,6 +425,6 @@ def test_agent_mixed_supported_and_unsupported():
                 assert "Mumbai" in response
                 assert "Translate Hello into French" in response
 
-                assert mock_llm.call_count == 2
+                assert mock_llm.call_count == 3
                 mock_coordinates.assert_called_once()
                 mock_weather.assert_called_once()
