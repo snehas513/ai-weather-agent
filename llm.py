@@ -2,8 +2,9 @@ import json
 import logging
 import urllib.request
 from urllib.error import HTTPError, URLError
+import time
 
-from config import GROQ_API_KEY
+from config import GROQ_API_KEY, MAX_RETRIES
 from exceptions import TransientToolError, PermanentToolError
 from schemas import weather_tool, calculator_tool, temperature_tool
 
@@ -17,7 +18,6 @@ AVAILABLE_TOOLS = [
     calculator_tool,
     temperature_tool
 ]
-
 
 def call_llm(prompt, json_mode=False):
     if not GROQ_API_KEY:
@@ -49,33 +49,52 @@ def call_llm(prompt, json_mode=False):
         method="POST"
     )
 
-    try:
-        with urllib.request.urlopen(request, timeout=180) as response:
-            return json.loads(response.read())
+    for attempt in range(MAX_RETRIES + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                return json.loads(response.read())
 
-    except HTTPError as error:
-        error_body = error.read().decode("utf-8", errors="replace")
-        logger.error(
-            "Groq API error: HTTP %s - %s",
-            error.code,
-            error_body
+        except HTTPError as error:
+            error_body = error.read().decode("utf-8", errors="replace")
+            logger.error(
+                "Groq API error: HTTP %s - %s",
+                error.code,
+                error_body
+            )
+
+            if error.code in (408, 429) or 500 <= error.code < 600:
+                retry_after = error.headers.get("Retry-After") if error.headers else None
+
+                try:
+                    retry_delay = float(retry_after) if retry_after else 2 ** (attempt + 1)
+                except ValueError:
+                    retry_delay = 2 ** (attempt + 1)
+
+                transient_error = TransientToolError(
+                    f"Groq API temporarily unavailable: {error_body}"
+                )
+
+            else:
+                raise PermanentToolError(
+                    f"Groq API request failed: {error_body}"
+                ) from error
+
+        except (TimeoutError, URLError, json.JSONDecodeError) as error:
+            retry_delay = 2 ** (attempt + 1)
+            transient_error = TransientToolError(str(error))
+
+        if attempt == MAX_RETRIES:
+            logger.error("Groq API retries exhausted.")
+            raise transient_error
+
+        logger.warning(
+            "Groq API transient failure. Retry %s/%s in %.2f seconds.",
+            attempt + 1,
+            MAX_RETRIES,
+            retry_delay
         )
 
-        if error.code in (408, 429) or 500 <= error.code < 600:
-            raise TransientToolError(
-                f"Groq API temporarily unavailable: {error_body}"
-            ) from error
-
-        raise PermanentToolError(
-            f"Groq API request failed: {error_body}"
-        ) from error
-
-    except (TimeoutError, URLError) as error:
-        raise TransientToolError(str(error)) from error
-
-    except json.JSONDecodeError as error:
-        raise TransientToolError(str(error)) from error
-
+        time.sleep(retry_delay)
 
 def extract_response_text(response):
 
