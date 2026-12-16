@@ -35,6 +35,14 @@ def main():
             "content": user_input
         })
 
+        state.update({
+            "plan": {},
+            "execution_results": {},
+            "planning_error": False,
+            "execution_error": False,
+            "unsupported_operations": []
+        })
+
         state = agent.invoke(state)
 
         answer = state["conversation_history"][-1]["content"]

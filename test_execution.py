@@ -1,4 +1,4 @@
-from execution import resolve_arguments, normalize_arguments, validate_arguments, execute_step, execute_plan
+from execution import resolve_argument, resolve_arguments, normalize_arguments, validate_arguments, execute_step, execute_plan
 import pytest
 from exceptions import TransientToolError, ExecutionTimeoutError, PermanentToolError, CircuitOpenError
 import time
@@ -652,3 +652,29 @@ def test_normalize_arguments_non_string_unit():
 
     with pytest.raises(ValueError, match="Invalid argument 'from_unit'"):
         validate_arguments(normalized, "convert_temperature")
+
+def test_resolve_argument_scalar_result():
+    value = {"from_step": "step_1"}
+    results = {
+        "step_1": {
+            "result": {
+                "success": True,
+                "result": 25
+            }
+        }
+    }
+
+    assert resolve_argument(value, results) == 25
+
+def test_resolve_argument_dictionary_result():
+    value = {"from_step": "step_1"}
+    results = {
+        "step_1": {
+            "result": {
+                "success": True,
+                "result": {"value": 212.0, "unit": "fahrenheit"}
+            }
+        }
+    }
+
+    assert resolve_argument(value, results) == 212.0

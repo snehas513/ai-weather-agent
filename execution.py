@@ -111,7 +111,12 @@ def resolve_argument(value, results):
         if step_id not in results:
             raise ValueError(f"Step result not available: {step_id}")
 
-        return results[step_id]["result"]["result"]
+        result = results[step_id]["result"]["result"]
+
+        if isinstance(result, dict) and "value" in result:
+            return result["value"]
+
+        return result
 
     return value
 
