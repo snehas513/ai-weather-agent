@@ -9,62 +9,17 @@ from config import CIRCUIT_BREAKER_FAILURE_MODE, MAX_RETRIES
 from exceptions import (
     TransientToolError,
     ExecutionTimeoutError,
-    CircuitOpenError
+    CircuitOpenError,
+    InvalidToolResultError
 )
 from tools import get_weather_by_city, calculator, convert_temperature
+from schemas import TOOL_VALIDATION_SCHEMAS
 
 logger = logging.getLogger(__name__)
 
-TOOL_ARGUMENT_SCHEMAS = {
-    "calculator": {
-        "expected_types": {
-            "a": (int, float),
-            "b": (int, float),
-            "operation": str
-        },
-        "allowed_values": {
-            "operation": ["add", "subtract", "multiply", "divide"]
-        }
-    },
-    "convert_temperature": {
-        "expected_types": {
-            "value": (int, float),
-            "from_unit": str,
-            "to_unit": str
-        },
-        "allowed_values": {
-            "from_unit": ["celsius", "fahrenheit", "kelvin"],
-            "to_unit": ["celsius", "fahrenheit", "kelvin"]
-        },
-        "normalization": {
-            "from_unit": {
-                "c": "celsius",
-                "celsius": "celsius",
-                "f": "fahrenheit",
-                "fahrenheit": "fahrenheit",
-                "k": "kelvin",
-                "kelvin": "kelvin"
-            },
-            "to_unit": {
-                "c": "celsius",
-                "celsius": "celsius",
-                "f": "fahrenheit",
-                "fahrenheit": "fahrenheit",
-                "k": "kelvin",
-                "kelvin": "kelvin"
-            }
-        }
-    },
-    "get_weather_by_city": {
-        "expected_types": {
-            "city": str
-        }
-    }
-}
-
-
 def normalize_arguments(arguments, tool_name):
-    normalization = TOOL_ARGUMENT_SCHEMAS[tool_name].get("normalization", {})
+    schema = TOOL_VALIDATION_SCHEMAS[tool_name]["arguments"]
+    normalization = schema.get("normalization", {})
 
     normalized = {}
 
@@ -78,8 +33,10 @@ def normalize_arguments(arguments, tool_name):
 
 
 def validate_arguments(arguments, tool_name):
-    expected_types = TOOL_ARGUMENT_SCHEMAS[tool_name].get("expected_types", {})
-    allowed_values = TOOL_ARGUMENT_SCHEMAS[tool_name].get("allowed_values", {})
+    schema = TOOL_VALIDATION_SCHEMAS[tool_name]["arguments"]
+
+    expected_types = schema.get("expected_types", {})
+    allowed_values = schema.get("allowed_values", {})
 
     for key, expected_type in expected_types.items():
         if key not in arguments:
@@ -129,6 +86,91 @@ def resolve_arguments(arguments, results):
 
     return resolved
 
+def validate_tool_result(result, tool_name):
+
+    if not isinstance(result, dict):
+        raise InvalidToolResultError(
+            f"Invalid response from {tool_name}: expected a dictionary"
+        )
+
+    if "success" not in result or not isinstance(result["success"], bool):
+        raise InvalidToolResultError(
+            f"Invalid response from {tool_name}: missing or invalid 'success' field"
+        )
+
+    if result["success"] is False:
+        if not isinstance(result.get("error"), str) or not result["error"].strip():
+            raise InvalidToolResultError(
+                f"Invalid error response from {tool_name}"
+            )
+
+        return True
+
+    schema = TOOL_VALIDATION_SCHEMAS[tool_name]["result"]
+
+    payload = result.get("result")
+
+    if not isinstance(payload, schema["result_type"]):
+        raise InvalidToolResultError(
+            f"Invalid result from {tool_name}: expected {schema['result_type']}"
+        )
+
+    result_fields = schema.get("result_fields", {})
+
+    for field, expected_type in result_fields.items():
+        if field not in payload:
+            raise InvalidToolResultError(
+                f"Invalid result from {tool_name}: missing field '{field}'"
+            )
+
+        value = payload[field]
+
+        if isinstance(expected_type, dict):
+            if not isinstance(value, dict):
+                raise InvalidToolResultError(
+                    f"Invalid result from {tool_name}: field '{field}' must be a dictionary"
+                )
+
+            for nested_field, nested_type in expected_type.items():
+                if nested_field not in value:
+                    raise InvalidToolResultError(
+                        f"Invalid result from {tool_name}: "
+                        f"missing field '{field}.{nested_field}'"
+                    )
+
+                nested_value = value[nested_field]
+
+                if not isinstance(nested_value, nested_type) or (
+                    isinstance(nested_value, bool)
+                    and (
+                        nested_type is int
+                        or (
+                            isinstance(nested_type, tuple)
+                            and int in nested_type
+                        )
+                    )
+                ):
+                    raise InvalidToolResultError(
+                        f"Invalid result from {tool_name}: "
+                        f"invalid field '{field}.{nested_field}'"
+                    )
+
+        elif not isinstance(value, expected_type) or (
+            isinstance(value, bool)
+            and (
+                expected_type is int
+                or (
+                    isinstance(expected_type, tuple)
+                    and int in expected_type
+                )
+            )
+        ):
+            raise InvalidToolResultError(
+                f"Invalid result from {tool_name}: invalid field '{field}'"
+            )
+
+    return True
+
 
 def execute_step(step, results, deadline):
     step_id = step["id"]
@@ -137,7 +179,7 @@ def execute_step(step, results, deadline):
 
     resolved_arguments = resolve_arguments(arguments, results)
 
-    if tool_name not in TOOL_ARGUMENT_SCHEMAS:
+    if tool_name not in TOOL_VALIDATION_SCHEMAS:
         raise ValueError(f"Unknown tool: {tool_name}")
 
     normalized_arguments = normalize_arguments(resolved_arguments, tool_name)
@@ -180,6 +222,8 @@ def execute_step(step, results, deadline):
 
             else:
                 raise ValueError(f"Unknown tool: {tool_name}")
+
+            validate_tool_result(result, tool_name)
 
             if not result["success"]:
                 raise ValueError(result["error"])

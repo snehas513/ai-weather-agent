@@ -12,3 +12,6 @@ class CircuitOpenError(Exception):
 
 class SemanticReviewError(Exception):
     pass
+
+class InvalidToolResultError(Exception):
+    pass

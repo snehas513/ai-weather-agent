@@ -85,7 +85,11 @@ def test_successful_recovery():
     expected_result = {
         "success": True,
         "result": {
-            "temperature": {"value": 25, "unit": "°C"}
+            "city": "Bengaluru",
+            "time": "2026-12-17T10:00",
+            "temperature": {"value": 25, "unit": "°C"},
+            "humidity": {"value": 60, "unit": "%"},
+            "wind_speed": {"value": 10, "unit": "km/h"}
         }
     }
 

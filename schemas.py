@@ -7,7 +7,7 @@ weather_tool = {
                     "Get current weather information for a city, including temperature, "
                     "humidity, wind speed, and weather conditions such as rain, clouds, "
                     "or sunshine. Use this tool when the user asks about the weather, "
-                    "whether it will rain, or current weather conditions in a city.",
+                    "whether it will rain, or current weather conditions in a city."
         ),
         "parameters": {
             "type": "object",
@@ -76,6 +76,91 @@ temperature_tool = {
                 }
             },
             "required": ["value", "from_unit", "to_unit"]
+        }
+    }
+}
+
+# Schemas exposed to the LLM
+LLM_TOOL_SCHEMAS = [
+    weather_tool,
+    calculator_tool,
+    temperature_tool
+]
+
+# Schemas enforced by Python
+MEASUREMENT_RESULT_SCHEMA = {
+    "value": (int, float),
+    "unit": str
+}
+
+TOOL_VALIDATION_SCHEMAS = {
+    "calculator": {
+        "arguments": {
+            "expected_types": {
+                "a": (int, float),
+                "b": (int, float),
+                "operation": str
+            },
+            "allowed_values": {
+                "operation": ["add", "subtract", "multiply", "divide"]
+            }
+        },
+        "result": {
+            "result_type": (int, float)
+        }
+    },
+
+    "convert_temperature": {
+        "arguments": {
+            "expected_types": {
+                "value": (int, float),
+                "from_unit": str,
+                "to_unit": str
+            },
+            "allowed_values": {
+                "from_unit": ["celsius", "fahrenheit", "kelvin"],
+                "to_unit": ["celsius", "fahrenheit", "kelvin"]
+            },
+            "normalization": {
+                "from_unit": {
+                    "c": "celsius",
+                    "celsius": "celsius",
+                    "f": "fahrenheit",
+                    "fahrenheit": "fahrenheit",
+                    "k": "kelvin",
+                    "kelvin": "kelvin"
+                },
+                "to_unit": {
+                    "c": "celsius",
+                    "celsius": "celsius",
+                    "f": "fahrenheit",
+                    "fahrenheit": "fahrenheit",
+                    "k": "kelvin",
+                    "kelvin": "kelvin"
+                }
+            }
+        },
+        "result": {
+            "result_type": dict,
+            "result_fields": MEASUREMENT_RESULT_SCHEMA
+        }
+    },
+
+    "get_weather_by_city": {
+        "arguments": {
+            "expected_types": {
+                "city": str
+            }
+        },
+        "result": {
+            "result_type": dict,
+            "result_fields": {
+                "city": str,
+                "time": str,
+                "temperature": MEASUREMENT_RESULT_SCHEMA,
+                "humidity": MEASUREMENT_RESULT_SCHEMA,
+                "wind_speed": MEASUREMENT_RESULT_SCHEMA
+            }
         }
     }
 }

@@ -1,6 +1,22 @@
-from execution import resolve_argument, resolve_arguments, normalize_arguments, validate_arguments, execute_step, execute_plan
+from execution import (
+    resolve_argument, 
+    resolve_arguments, 
+    normalize_arguments, 
+    validate_arguments, 
+    execute_step, 
+    execute_plan,
+    validate_tool_result
+)
+
 import pytest
-from exceptions import TransientToolError, ExecutionTimeoutError, PermanentToolError, CircuitOpenError
+from exceptions import (
+    TransientToolError, 
+    ExecutionTimeoutError, 
+    PermanentToolError, 
+    CircuitOpenError, 
+    InvalidToolResultError
+)
+
 import time
 from unittest.mock import patch, MagicMock
 
@@ -245,7 +261,13 @@ def test_execute_step_weather_success():
 
     expected_result = {
         "success": True,
-        "temperature": {"value": 25, "unit": "°C"}
+        "result": {
+            "city": "Bengaluru",
+            "time": "2026-12-17T10:00",
+            "temperature": {"value": 25, "unit": "°C"},
+            "humidity": {"value": 60, "unit": "%"},
+            "wind_speed": {"value": 10, "unit": "km/h"}
+        }
     }
 
     mock_breaker = MagicMock()
@@ -304,7 +326,13 @@ def test_execute_step_weather_retry_succeeds():
 
     expected_result = {
         "success": True,
-        "temperature": {"value": 25, "unit": "°C"}
+        "result": {
+            "city": "Bengaluru",
+            "time": "2026-12-17T10:00",
+            "temperature": {"value": 25, "unit": "°C"},
+            "humidity": {"value": 60, "unit": "%"},
+            "wind_speed": {"value": 10, "unit": "km/h"}
+        }
     }
 
     mock_breaker = MagicMock()
@@ -370,7 +398,13 @@ def test_execute_step_temperature_conversion_success():
     results = {}
     tool_name = "convert_temperature"
 
-    expected_result = {'success': True, 'value': 212.0, 'unit': 'fahrenheit'}
+    expected_result = {
+        "success": True,
+        "result": {
+            "value": 212.0,
+            "unit": "fahrenheit"
+        }
+    }
 
     mock_breaker = MagicMock()
     mock_breaker.allow_request.return_value = True
@@ -678,3 +712,58 @@ def test_resolve_argument_dictionary_result():
     }
 
     assert resolve_argument(value, results) == 212.0
+
+def test_validate_tool_result_calculator_success():
+    result = {
+        "success": True,
+        "result": 25
+    }
+
+    assert validate_tool_result(result, "calculator") is True
+
+def test_validate_tool_result_rejects_missing_weather_field():
+    result = {
+        "success": True,
+        "result": {
+            "city": "Bengaluru",
+            "time": "2026-12-17T10:00",
+            "temperature": {"value": 25, "unit": "°C"},
+            "humidity": {"value": 60, "unit": "%"}
+        }
+    }
+
+    with pytest.raises(InvalidToolResultError):
+        validate_tool_result(result, "get_weather_by_city")
+
+def test_validate_tool_result_rejects_invalid_nested_type():
+    result = {
+        "success": True,
+        "result": {
+            "city": "Bengaluru",
+            "time": "2026-12-17T10:00",
+            "temperature": {"value": "25", "unit": "°C"},
+            "humidity": {"value": 60, "unit": "%"},
+            "wind_speed": {"value": 10, "unit": "km/h"}
+        }
+    }
+
+    with pytest.raises(InvalidToolResultError):
+        validate_tool_result(result, "get_weather_by_city")
+
+def test_validate_tool_result_rejects_invalid_error_response():
+    result = {
+        "success": False,
+        "error": ""
+    }
+
+    with pytest.raises(InvalidToolResultError):
+        validate_tool_result(result, "calculator")
+
+def test_validate_tool_result_rejects_invalid_success_type():
+    result = {
+        "success": "true",
+        "result": 25
+    }
+
+    with pytest.raises(InvalidToolResultError):
+        validate_tool_result(result, "calculator")
