@@ -5,7 +5,10 @@ from execution import (
     validate_arguments, 
     execute_step, 
     execute_plan,
-    validate_tool_result
+    validate_tool_result,
+    get_step_dependencies,
+    get_ready_steps,
+    execute_steps_concurrently
 )
 
 import pytest
@@ -241,7 +244,7 @@ def test_execute_step_circuit_open():
     mock_breaker = MagicMock()
     mock_breaker.allow_request.return_value = False
 
-    with patch("execution.circuit_breakers", {
+    with patch("execution.step_executor.circuit_breakers", {
             tool_name: mock_breaker
         }):
             with pytest.raises(CircuitOpenError):
@@ -273,10 +276,10 @@ def test_execute_step_weather_success():
     mock_breaker = MagicMock()
     mock_breaker.allow_request.return_value = True
 
-    with patch("execution.circuit_breakers", {
+    with patch("execution.step_executor.circuit_breakers", {
         tool_name: mock_breaker
     }):
-        with patch("execution.get_weather_by_city") as mock_weather:
+        with patch("execution.step_executor.get_weather_by_city") as mock_weather:
             mock_weather.return_value = expected_result
             result = execute_step(step, results, deadline=time.monotonic() + 10)
             
@@ -299,13 +302,13 @@ def test_execute_step_weather_failure():
     mock_breaker = MagicMock()
     mock_breaker.allow_request.return_value = True
 
-    with patch("execution.circuit_breakers", {
+    with patch("execution.step_executor.circuit_breakers", {
         tool_name: mock_breaker
     }):
-        with patch("execution.get_weather_by_city",
+        with patch("execution.step_executor.get_weather_by_city",
             side_effect=TransientToolError("Weather service unavailable")) as mock_weather:
 
-            with patch("execution.time.sleep"):
+            with patch("execution.step_executor.time.sleep"):
                 with pytest.raises(TransientToolError):
                     execute_step(step, results, deadline=time.monotonic() + 10)
 
@@ -338,16 +341,16 @@ def test_execute_step_weather_retry_succeeds():
     mock_breaker = MagicMock()
     mock_breaker.allow_request.return_value = True
 
-    with patch("execution.circuit_breakers", {
+    with patch("execution.step_executor.circuit_breakers", {
         tool_name: mock_breaker
     }):
-        with patch("execution.get_weather_by_city",
+        with patch("execution.step_executor.get_weather_by_city",
             side_effect=[
                 TransientToolError("Weather service unavailable"), 
                 expected_result
             ]) as mock_weather:
 
-            with patch("execution.time.sleep"):
+            with patch("execution.step_executor.time.sleep"):
                 result = execute_step(step, results, deadline=time.monotonic() + 10)
 
                 assert result == expected_result
@@ -376,10 +379,10 @@ def test_execute_step_weather_returns_failure():
     mock_breaker = MagicMock()
     mock_breaker.allow_request.return_value = True
 
-    with patch("execution.circuit_breakers", {
+    with patch("execution.step_executor.circuit_breakers", {
         tool_name: mock_breaker
     }):
-        with patch("execution.get_weather_by_city") as mock_weather:
+        with patch("execution.step_executor.get_weather_by_city") as mock_weather:
             mock_weather.return_value = expected_result
 
             with pytest.raises(ValueError, match="City not found"):
@@ -409,10 +412,10 @@ def test_execute_step_temperature_conversion_success():
     mock_breaker = MagicMock()
     mock_breaker.allow_request.return_value = True
 
-    with patch("execution.circuit_breakers", {
+    with patch("execution.step_executor.circuit_breakers", {
         tool_name: mock_breaker
     }):
-        with patch("execution.convert_temperature") as mock_convert_temperature:
+        with patch("execution.step_executor.convert_temperature") as mock_convert_temperature:
             mock_convert_temperature.return_value = expected_result
             result = execute_step(step, results, deadline=time.monotonic() + 10)
             
@@ -462,12 +465,15 @@ def test_execute_plan_success():
                 },
                 "result": {"success": True, "result": 60}
             }
-        }
+        },
+        "failed_steps": {}, 
+        "skipped_steps": {}
     }
 
     result = execute_plan(steps)
     
     assert result["success"] is True
+
     assert result == expected_results
 
 def test_execute_plan_multiple_dependency_steps():
@@ -511,7 +517,9 @@ def test_execute_plan_multiple_dependency_steps():
                 },
                 "result": {"success": True, "result": 45}
             }
-        }
+        },
+        "failed_steps": {}, 
+        "skipped_steps": {}
     }
 
     result = execute_plan(steps)
@@ -543,8 +551,6 @@ def test_execute_plan_step_failure():
 
     expected_results = {
         "success": False,
-        "error": "Cannot divide by zero",
-        "failed_step": "step_2",
         "results": {
             "step_1": {
                 "arguments": {
@@ -554,12 +560,15 @@ def test_execute_plan_step_failure():
                 },
                 "result": {"success": True, "result": 15}
             }
-        }
+        },
+        "failed_steps": {"step_2": "Cannot divide by zero"}, 
+        "skipped_steps": {}
     }
 
     result = execute_plan(steps)
     
     assert result["success"] is False
+    
     assert result == expected_results
 
 def test_execute_plan_timeout_before_first_step():
@@ -586,13 +595,14 @@ def test_execute_plan_timeout_before_first_step():
 
     expected_results = {
         'success': False, 
-        'error': 'Execution deadline exceeded', 
-        'failed_step': 'step_1', 
-        'results': {}
+        'failed_steps': {'step_1': 'Execution deadline exceeded'}, 
+        'results': {},
+        'skipped_steps': {'step_2': {'reason': 'Dependency failed', 'failed_dependencies': ['step_1']}}
     }
 
     result = execute_plan(steps, timeout=0)
     assert result["success"] is False
+    
     assert result == expected_results
 
 def test_execute_plan_timeout_between_steps():
@@ -610,19 +620,24 @@ def test_execute_plan_timeout_between_steps():
             "id": "step_2",
             "tool": "calculator",
             "arguments": {
-                "a": 20,
+                "a": {"from_step": "step_1"},
                 "b": 3,
                 "operation": "multiply"
             }
         }
     ]
 
-    with patch("execution.time.monotonic", side_effect=[100, 101, 102, 103, 111]):
+    # with patch("execution.step_executor.time.monotonic", side_effect=[100, 101, 102, 103, 111]):
+    #     result = execute_plan(steps, timeout=10)
+
+    with patch(
+    "execution.scheduler.time.monotonic",
+        side_effect=[100, 101, 111]
+    ):
         result = execute_plan(steps, timeout=10)
 
     assert result["success"] is False
-    assert result["error"] == "Execution deadline exceeded"
-    assert result["failed_step"] == "step_2"
+    assert result["failed_steps"] == {'step_2': 'Execution deadline exceeded'}
     assert result["results"] == {
         "step_1": {
             "arguments": {
@@ -647,31 +662,25 @@ def test_execute_plan_timeout_during_step():
         }
     ]
 
-    with patch("execution.time.monotonic", side_effect=[100, 101, 102, 111]):
-        with patch("execution.calculator") as mock_calculator:
-            mock_calculator.return_value = {
-                "success": True,
-                "result": 15
-            }
+    with patch(
+        "execution.scheduler.time.monotonic",
+        side_effect=[100, 101, 102]
+    ):
+        with patch(
+            "execution.step_executor.time.monotonic",
+            side_effect=[100, 111]
+        ):
+            with patch("execution.step_executor.calculator") as mock_calculator:
+                mock_calculator.return_value = {
+                    "success": True,
+                    "result": 15
+                }
 
-            result = execute_plan(steps, timeout=10)
-            
-            assert result["success"] is False
-            assert result["error"] == "Execution deadline exceeded"
-            assert result["failed_step"] == "step_1"
-            assert result["results"] == {
-                                        "step_1": {
-                                            "arguments": {
-                                                "a": 10,
-                                                "b": 5,
-                                                "operation": "add"
-                                            },
-                                            "result": {
-                                                "success": True,
-                                                "result": 15
-                                            }
-                                        }
-                                    }
+                result = execute_plan(steps, timeout=10)
+                
+                assert result["success"] is False
+                assert result["failed_steps"] == {'step_1': 'Execution deadline exceeded'}
+                assert result["results"] == {}
 
 def test_normalize_arguments_non_string_unit():
     arguments = {
@@ -767,3 +776,337 @@ def test_validate_tool_result_rejects_invalid_success_type():
 
     with pytest.raises(InvalidToolResultError):
         validate_tool_result(result, "calculator")
+
+def test_execute_step_rejects_invalid_tool_result():
+    step = {
+        "id": "step_1",
+        "tool": "calculator",
+        "arguments": {
+            "a": 10,
+            "b": 5,
+            "operation": "add"
+        }
+    }
+
+    results = {}
+
+    mock_breaker = MagicMock()
+    mock_breaker.allow_request.return_value = True
+
+    with patch("execution.step_executor.circuit_breakers", {
+        "calculator": mock_breaker
+    }):
+        with patch("execution.step_executor.calculator") as mock_calculator:
+            mock_calculator.return_value = {
+                "success": True,
+                "result": "15"  # Invalid: expected a number
+            }
+
+            with pytest.raises(InvalidToolResultError):
+                execute_step(step, results, time.time() + 30)
+
+    assert "step_1" not in results
+
+def test_execute_step_does_not_retry_invalid_tool_result():
+    step = {
+        "id": "step_1",
+        "tool": "calculator",
+        "arguments": {
+            "a": 10,
+            "b": 5,
+            "operation": "add"
+        }
+    }
+
+    results = {}
+
+    mock_breaker = MagicMock()
+    mock_breaker.allow_request.return_value = True
+
+    with patch("execution.step_executor.circuit_breakers", {
+        "calculator": mock_breaker
+    }):
+        with patch("execution.step_executor.calculator") as mock_calculator:
+            mock_calculator.return_value = {
+                "success": True,
+                "result": "15"
+            }
+
+            with pytest.raises(InvalidToolResultError):
+                execute_step(step, results, time.time() + 30)
+
+    mock_calculator.assert_called_once()
+    assert "step_1" not in results
+
+def test_get_step_dependencies_empty():
+    step = {
+        "id": "step_1",
+        "tool": "calculator",
+        "arguments": {
+            "a": 10,
+            "b": 20,
+            "operation": "add"
+        }
+    }
+
+    assert get_step_dependencies(step) == set()
+
+def test_get_step_dependencies_with_reference():
+    step = {
+        "id": "step_5",
+        "tool": "convert_temperature",
+        "arguments": {
+            "value": {"from_step": "step_2"},
+            "from_unit": "celsius",
+            "to_unit": "fahrenheit"
+        }
+    }
+
+    assert get_step_dependencies(step) == {"step_2"}
+
+def test_get_ready_steps_independent_steps():
+    steps = [
+        {"id": "step_1", "arguments": {}},
+        {"id": "step_2", "arguments": {}}
+    ]
+
+    ready = get_ready_steps(
+        steps,
+        completed_steps=set(),
+        pending_steps={"step_1", "step_2"}
+    )
+
+    assert [step["id"] for step in ready] == ["step_1", "step_2"]
+
+def test_get_ready_steps_waits_for_dependency():
+    steps = [
+        {"id": "step_1", "arguments": {}},
+        {"id": "step_2", "arguments": {"value": {"from_step": "step_1"}}}
+    ]
+
+    ready = get_ready_steps(
+        steps,
+        completed_steps=set(),
+        pending_steps={"step_1", "step_2"}
+    )
+
+    assert [step["id"] for step in ready] == ["step_1"]
+
+def test_get_ready_steps_dependency_completed():
+    steps = [
+        {"id": "step_1", "arguments": {}},
+        {"id": "step_2", "arguments": {"value": {"from_step": "step_1"}}}
+    ]
+
+    ready = get_ready_steps(
+        steps,
+        completed_steps={"step_1"},
+        pending_steps={"step_2"}
+    )
+
+    assert [step["id"] for step in ready] == ["step_2"]
+
+def test_execute_steps_concurrently_handles_success_and_failure():
+    ready_steps = [
+        {"id": "step_1", "tool": "calculator", "arguments": {}},
+        {"id": "step_2", "tool": "calculator", "arguments": {}}
+    ]
+
+    def mock_execute_step(step, results, deadline):
+        if step["id"] == "step_2":
+            raise ValueError("Execution failed")
+
+        results[step["id"]] = {
+            "arguments": step["arguments"],
+            "result": {"success": True, "result": 100}
+        }
+
+        return {"success": True, "result": 100}
+
+    with patch(
+        "execution.scheduler.execute_step",
+        side_effect=mock_execute_step
+    ):
+        completed = execute_steps_concurrently(
+            ready_steps,
+            results={},
+            deadline=9999999999
+        )
+    
+    assert completed["step_1"]["success"] is True
+    assert completed["step_1"]["result"]["result"] == 100
+
+    assert completed["step_2"]["success"] is False
+    assert completed["step_2"]["error"] == "Execution failed"
+
+def test_execute_steps_concurrently_uses_isolated_results():
+    ready_steps = [
+        {"id": "step_1", "tool": "calculator", "arguments": {}},
+        {"id": "step_2", "tool": "calculator", "arguments": {}}
+    ]
+
+    original_results = {}
+
+    def mock_execute_step(step, results, deadline):
+        results[step["id"]] = {"result": step["id"]}
+        return step["id"]
+
+    with patch(
+        "execution.scheduler.execute_step",
+        side_effect=mock_execute_step
+    ):
+        completed = execute_steps_concurrently(
+            ready_steps,
+            original_results,
+            deadline=9999999999
+        )
+
+    assert original_results == {}
+
+    assert completed["step_1"]["step_data"] == {
+        "result": "step_1"
+    }
+
+    assert completed["step_2"]["step_data"] == {
+        "result": "step_2"
+    }
+
+def test_execute_plan_transitive_dependency_failure():
+    steps = [
+        {
+            "id": "step_1",
+            "tool": "calculator",
+            "arguments": {
+                "a": 10,
+                "b": 0,
+                "operation": "divide"
+            }
+        },
+        {
+            "id": "step_2",
+            "tool": "calculator",
+            "arguments": {
+                "a": {"from_step": "step_1"},
+                "b": 5,
+                "operation": "multiply"
+            }
+        },
+        {
+            "id": "step_3",
+            "tool": "calculator",
+            "arguments": {
+                "a": {"from_step": "step_2"},
+                "b": 10,
+                "operation": "add"
+            }
+        },
+        {
+            "id": "step_4",
+            "tool": "calculator",
+            "arguments": {
+                "a": 100,
+                "b": 50,
+                "operation": "add"
+            }
+        }
+    ]
+
+    result = execute_plan(steps)
+
+    assert result["success"] is False
+
+    assert result["failed_steps"] == {
+        "step_1": "Cannot divide by zero"
+    }
+
+    assert "step_4" in result["results"]
+    assert result["results"]["step_4"]["result"]["result"] == 150
+
+    assert result["skipped_steps"] == {
+        "step_2": {
+            "reason": "Dependency failed",
+            "failed_dependencies": ["step_1"]
+        },
+        "step_3": {
+            "reason": "Dependency failed",
+            "failed_dependencies": ["step_2"]
+        }
+    }
+
+def test_execute_plan_partial_failure_with_independent_step():
+    steps = [
+        {
+            "id": "step_1",
+            "tool": "calculator",
+            "arguments": {
+                "a": 10,
+                "b": 0,
+                "operation": "divide"
+            }
+        },
+        {
+            "id": "step_2",
+            "tool": "calculator",
+            "arguments": {
+                "a": {"from_step": "step_1"},
+                "b": 5,
+                "operation": "multiply"
+            }
+        },
+        {
+            "id": "step_3",
+            "tool": "calculator",
+            "arguments": {
+                "a": 100,
+                "b": 50,
+                "operation": "add"
+            }
+        }
+    ]
+
+    result = execute_plan(steps)
+
+    assert result["success"] is False
+
+    assert result["failed_steps"] == {
+        "step_1": "Cannot divide by zero"
+    }
+
+    assert "step_2" in result["skipped_steps"]
+
+    assert "step_3" in result["results"]
+    assert result["results"]["step_3"]["result"]["result"] == 150
+
+def test_execute_steps_concurrently_runs_independent_steps():
+    ready_steps = [
+        {"id": "step_1", "tool": "calculator", "arguments": {}},
+        {"id": "step_2", "tool": "calculator", "arguments": {}}
+    ]
+
+    execution_order = []
+
+    def mock_execute_step(step, results, deadline):
+        execution_order.append(step["id"])
+
+        results[step["id"]] = {
+            "arguments": step["arguments"],
+            "result": {"success": True, "result": 100}
+        }
+
+        return {"success": True, "result": 100}
+
+    with patch(
+        "execution.scheduler.execute_step",
+        side_effect=mock_execute_step
+    ):
+        completed = execute_steps_concurrently(
+            ready_steps,
+            results={},
+            deadline=9999999999
+        )
+
+    assert len(execution_order) == 2
+    assert set(execution_order) == {"step_1", "step_2"}
+
+    assert completed["step_1"]["success"] is True
+    assert completed["step_2"]["success"] is True

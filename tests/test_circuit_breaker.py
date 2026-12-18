@@ -93,7 +93,7 @@ def test_successful_recovery():
         }
     }
 
-    with patch("execution.get_weather_by_city", return_value=expected_result):
+    with patch("execution.step_executor.get_weather_by_city", return_value=expected_result):
         result = execute_step(step, {}, time.monotonic() + 60)
 
     assert result == expected_result
@@ -102,9 +102,9 @@ def test_successful_recovery():
     assert breaker.half_open_request_in_progress is False
 
 def test_consecutive_transient_failures():
-    with patch("execution.time.sleep"):
+    with patch("execution.step_executor.time.sleep"):
         with patch(
-            "execution.get_weather_by_city",
+            "execution.step_executor.get_weather_by_city",
             side_effect=TransientToolError(
                 "Simulated weather service failure"
             )

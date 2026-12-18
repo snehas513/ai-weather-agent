@@ -41,3 +41,5 @@ if MAX_RETRIES < 0:
     raise ValueError("MAX_RETRIES cannot be negative")
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
+
+MAX_WORKERS = 4
