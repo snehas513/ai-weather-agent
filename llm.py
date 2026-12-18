@@ -311,9 +311,16 @@ def generate_final_response(user_input, plan, results, unsupported_operations):
     Return a concise, natural-language response.
     """
 
-    response = call_llm(prompt)
-    content = extract_response_text(response)
+    try:
+        response = call_llm(prompt)
+        content = extract_response_text(response)
 
+    except TransientToolError:
+        logger.warning(
+            "LLM response generation failed. Using deterministic fallback."
+        )
+        content = generate_fallback_response(results)
+        
     response_parts = []
 
     if content.strip():
@@ -499,3 +506,31 @@ def parse_json_response(content):
         raise ValueError(
             f"Invalid JSON from Groq: {error}. Raw response: {content}"
         ) from error
+
+def generate_fallback_response(results):
+    if not results.get("success") and not results.get("results"):
+        return "Sorry, I couldn't complete your request."
+
+    response_parts = []
+
+    for step_id, step_data in results.get("results", {}).items():
+        tool_result = step_data.get("result", {})
+
+        if tool_result.get("success"):
+            value = tool_result.get("result")
+            response_parts.append(f"{step_id}: {value}")
+        else:
+            error = tool_result.get("error", "Unknown error")
+            response_parts.append(f"{step_id} failed: {error}")
+
+    if results.get("failed_steps"):
+        for step_id, failure in results["failed_steps"].items():
+            response_parts.append(
+                f"{step_id} failed: {failure.get('reason', 'Unknown error')}"
+            )
+
+    if results.get("skipped_steps"):
+        for step_id in results["skipped_steps"]:
+            response_parts.append(f"{step_id} was skipped.")
+
+    return "\n".join(response_parts) or "Sorry, I couldn't complete your request."
