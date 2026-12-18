@@ -2,7 +2,7 @@
 
 A Python-based AI agent built using the Groq API, GPT-OSS 120B, and LangGraph.
 
-This project explores how LLMs interact with tools, generate structured execution plans, manage conversation context, and execute multi-step tasks. It demonstrates how Python can control tool execution, validate LLM-generated plans, and handle failures reliably.
+This project explores how LLMs interact with tools, generate structured execution plans, manage conversation context, and execute multi-step tasks. It demonstrates how Python can control tool execution, validate LLM-generated plans, manage dependencies, and handle failures reliably.
 
 ## Tech Stack
 
@@ -66,8 +66,10 @@ Features:
 - Separate planner, execution, and response nodes.
 - Shared agent state managed through LangGraph.
 - Structured plan generation and validation.
+- Semantic review of generated execution plans.
 - Automatic plan correction when validation fails.
 - Multi-step execution and dependency resolution.
+- Concurrent execution of independent steps.
 - Conversation history and contextual follow-up requests.
 - Tool argument validation and normalization.
 - Graceful handling of execution failures.
@@ -75,6 +77,7 @@ Features:
 - Exponential backoff with full jitter.
 - Execution deadlines and timeout handling.
 - Circuit breakers for external tool failures.
+- Deterministic fallback responses when response generation fails.
 
 ## Architecture
 
@@ -82,13 +85,18 @@ The current agent follows a planner → execution → response workflow.
 
 1. **User request:** The user submits a request.
 2. **Planner node:** The LLM interprets the request and generates a structured JSON execution plan.
-3. **Plan validation:** Python validates the plan structure, operation descriptions, supported/unsupported operation consistency, and available tools. Invalid plans can be sent for correction.
-4. **Execution node:** Python validates tool arguments, executes the validated steps, and resolves dependencies.
-5. **Reliability handling:** Execution applies retries, timeouts, and circuit breakers where appropriate.
-6. **Response node:** The LLM generates a user-facing response using the execution results.
-7. **State management:** LangGraph maintains conversation history, tool-result history, plans, and execution status.
+3. **Plan validation:** Python validates the plan structure, supported and unsupported operation consistency, and available tools.
+4. **Semantic review:** An LLM-based reviewer checks whether the execution plan accurately represents the original request, including relevant historical context.
+5. **Plan correction:** Invalid plans can be sent back to the LLM for reconstruction and validation.
+6. **Execution node:** Python validates tool arguments, executes the validated steps, and resolves dependencies.
+7. **Concurrent execution:** Independent ready steps can execute concurrently, while dependent steps wait for their prerequisites.
+8. **Reliability handling:** Execution applies retries, timeouts, and circuit breakers where appropriate.
+9. **Response node:** The LLM generates a user-facing response using execution results. A deterministic Python fallback is available if response generation fails.
+10. **State management:** LangGraph maintains conversation history, tool-result history, plans, and execution status.
 
-Semantic interpretation of the user's request is handled by the LLM; the current implementation does not independently verify that the generated plan perfectly captures the user's intent.
+The LLM handles semantic interpretation and proposes execution plans. Python controls validation, state management, dependency resolution, and tool execution.
+
+Semantic review provides an additional check against incorrect plans, rather than assuming structural validity guarantees correct interpretation.
 
 ### Execution Plan Example
 
@@ -137,7 +145,7 @@ Convert 100 Celsius to Fahrenheit, then add 50.
 }
 ```
 
-Python executes the steps sequentially and resolves dependencies between them.
+Python executes the steps in dependency order and resolves references to previous results.
 
 The first step converts 100°C to 212°F. The second step uses that result and adds 50, producing 262.
 
@@ -145,13 +153,16 @@ The first step converts 100°C to 212°F. The second step uses that result and a
 
 The current implementation includes several mechanisms to make tool execution more reliable.
 
-### 1. Argument Validation
+### 1. Plan and Argument Validation
 
-- Validates required arguments.
-- Checks argument types.
+- Validates the generated plan structure.
+- Checks operation and supported/unsupported consistency.
+- Validates tool names and tool arguments.
+- Checks required arguments and argument types.
 - Validates allowed values.
-- Normalizes supported aliases such as `c`, `f`, and `k`.
-- Prevents invalid argument types from reaching tool implementations.
+- Normalizes supported aliases.
+- Validates dependencies between execution steps.
+- Uses semantic review to identify mismatches between the request and generated plan.
 
 ### 2. Automatic Retries
 
@@ -160,14 +171,22 @@ The current implementation includes several mechanisms to make tool execution mo
 - Uses exponential backoff with full jitter.
 - Distinguishes transient failures from permanent failures.
 
-### 3. Execution Timeouts
+### 3. Concurrent Execution
+
+- Identifies independent execution steps.
+- Executes ready steps concurrently using `ThreadPoolExecutor`.
+- Waits for dependencies before executing dependent steps.
+- Tracks individual step results and failures.
+- Skips steps whose dependencies have failed.
+
+### 4. Execution Timeouts
 
 - Uses a shared execution deadline.
 - Checks the remaining execution time before starting additional work.
 - Detects execution that exceeds the deadline.
 - Prevents additional execution after the deadline expires.
 
-### 4. Circuit Breakers
+### 5. Circuit Breakers
 
 The circuit breaker protects external services from repeated failures.
 
@@ -177,7 +196,7 @@ It implements three states:
 |---|---|
 | CLOSED | Allows requests and tracks failures |
 | OPEN | Rejects requests after the failure threshold is reached |
-| HALF_OPEN | Allows a single test request after the recovery period |
+| HALF_OPEN | Allows a test request after the recovery period |
 
 Current configuration:
 
@@ -188,13 +207,21 @@ Current configuration:
 
 Circuit breakers are registered independently for tools that need external-service protection.
 
+### 6. Response Fallback
+
+- Uses execution results as the source of truth.
+- Avoids inventing or recalculating tool results.
+- Reports successful operations even when other operations fail.
+- Includes failure and skipped-step information.
+- Generates a deterministic response when the LLM response-generation call fails.
+
 ## Available Tools
 
 | Tool | Description |
 |---|---|
 | `get_weather_by_city` | Retrieves current weather for a city |
 | `calculator` | Performs addition, subtraction, multiplication, and division |
-| `convert_temperature` | Converts between Celsius, Fahrenheit, and Kelvin |
+| `convert_temperature` | Converts between Celsius and Fahrenheit |
 
 ## Project Structure
 
@@ -208,9 +235,15 @@ ai-weather-agent/
 ├── llm.py
 ├── planning.py
 ├── schemas.py
-├── execution.py
 ├── tools.py
 ├── config.py
+│
+├── execution/
+│   ├── __init__.py
+│   ├── argument_resolver.py
+│   ├── validators.py
+│   ├── step_executor.py
+│   └── scheduler.py
 │
 ├── state.py
 ├── nodes.py
@@ -220,28 +253,32 @@ ai-weather-agent/
 ├── circuit_breaker.py
 ├── circuit_registry.py
 │
-├── test_tools.py
-├── test_circuit_breaker.py
-├── test_execution.py
-├── test_planning.py
-├── test_agent.py
-├── test_config.py
-├── test_llm.py
+├── tests/
+│   ├── test_tools.py
+│   ├── test_circuit_breaker.py
+│   ├── test_execution.py
+│   ├── test_planning.py
+│   ├── test_agent.py
+│   ├── test_config.py
+│   └── test_llm.py
 │
 ├── requirements.txt
 ├── requirements-dev.txt
 └── README.md
 ```
 
-| File | Responsibility |
+### Key Files and Responsibilities
+
+| File / Package | Responsibility |
 |---|---|
 | `main.py` | Current LangGraph agent entry point |
 | `main_v1.py` | Original native tool-calling implementation |
 | `main_v2.py` | Structured execution planning implementation |
 | `llm.py` | Groq API communication and LLM interactions |
-| `planning.py` | Execution-plan generation and validation |
+| `planning.py` | Execution-plan generation, validation, semantic review, and correction |
 | `schemas.py` | Tool definitions and argument schemas |
-| `execution.py` | Argument validation, dependency resolution, retries, and tool execution |
+| `execution/` | Argument resolution, validation, step execution, and scheduling |
+| `execution/scheduler.py` | Dependency-aware concurrent execution |
 | `tools.py` | Python tool implementations and external API integrations |
 | `state.py` | LangGraph agent state definition |
 | `nodes.py` | Planner, execution, and response nodes |
@@ -250,7 +287,7 @@ ai-weather-agent/
 | `circuit_breaker.py` | Circuit breaker state and transition logic |
 | `circuit_registry.py` | Registry of circuit breakers assigned to tools |
 | `config.py` | Environment variables and application configuration |
-| `test_*.py` | Automated tests for tools, execution, planning, configuration, and agent workflows |
+| `tests/` | Automated tests for tools, execution, planning, configuration, and agent workflows |
 
 ## Prerequisites
 
@@ -333,7 +370,7 @@ The following environment variables configure the application:
 | `CIRCUIT_BREAKER_FAILURE_MODE` | `attempt` | Determines when circuit-breaker failures are counted. Accepts `attempt` or `execution`. |
 | `CIRCUIT_BREAKER_FAILURE_THRESHOLD` | `3` | Number of failures required to open the circuit |
 | `CIRCUIT_BREAKER_RECOVERY_TIMEOUT` | `30` | Time in seconds before an OPEN circuit transitions to HALF_OPEN |
-| `MAX_RETRIES` | `2` | Maximum number of retries for transient tool failures |
+| `MAX_RETRIES` | `2` | Maximum number of retries for transient failures |
 
 Example configuration:
 
@@ -357,13 +394,15 @@ This project explores:
 - Python-controlled tool execution.
 - Multi-step task execution.
 - Dependency resolution between execution steps.
+- Concurrent execution of independent tasks.
 - Conversation history and contextual references.
 - LangGraph orchestration and state management.
-- Plan validation and correction.
+- Semantic plan validation and correction.
 - Error handling and retry strategies.
 - Exponential backoff and jitter.
 - Execution deadlines and timeout handling.
 - Circuit breaker patterns and failure isolation.
+- Deterministic response fallbacks.
 
 ## Roadmap
 
@@ -373,6 +412,7 @@ This project explores:
 - [x] Implement calculator, weather, and temperature conversion tools.
 - [x] Generate structured execution plans.
 - [x] Validate plans and tool arguments.
+- [x] Implement semantic plan review.
 - [x] Implement plan correction.
 - [x] Support multi-step execution and step dependencies.
 - [x] Integrate LangGraph for agent orchestration.
@@ -384,19 +424,22 @@ This project explores:
 - [x] Implement retry limits and exponential backoff with jitter.
 - [x] Implement execution timeouts and deadline handling.
 - [x] Implement circuit breakers for external tool failures.
+- [x] Support concurrent execution of independent steps.
+- [x] Implement deterministic response fallbacks.
 - [x] Add automated tests for core workflows.
 - [x] Refactor and clean up the codebase.
 - [x] Document architecture and setup instructions.
 - [x] Perform end-to-end testing.
 - [x] Create Version 1.0 release.
 
-Latest test status: **121 tests passing.**
+Latest test status: **169 tests passing.**
 
 ### Future Enhancements
 
 - [ ] Improve structured planning reliability, especially for complex mathematical expressions.
-- [ ] Improve conversation memory and context management.
-- [ ] Support asynchronous tool execution.
+- [ ] Optimize LLM prompt sizes and token usage.
+- [ ] Improve conversation memory and selective context management.
+- [ ] Explore asynchronous tool execution.
 - [ ] Integrate external tools through Model Context Protocol (MCP).
 - [ ] Add more tools and capabilities.
 - [ ] Explore graceful degradation and recovery strategies.

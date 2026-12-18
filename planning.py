@@ -214,7 +214,12 @@ def generate_validated_plan(user_input, conversation_history, tool_result_histor
 
             unsupported_operations = validate_plan_tools(user_input, plan)
 
-            review = review_execution_plan(user_input, plan)
+            review = review_execution_plan(
+                user_input, 
+                plan,
+                conversation_history,
+                tool_result_history
+            )
 
             validate_semantic_review(review)
 

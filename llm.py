@@ -138,8 +138,6 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
 
     7. Do not combine independent operations into one operation entry.
 
-    8. Do not invent operations or copy operations from examples.
-
     EXECUTION PLAN RULES:
 
     1. Create execution steps for every supported operation.
@@ -152,10 +150,7 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
        create separate steps in execution order.
     8. Each step must reference only results from earlier steps
        in the CURRENT execution plan.
-    9. Include all supported tasks from the current request.
-       Do not omit a supported task just because another task
-       in the same request is unsupported.
-    10. Never invent a calculation or tool operation to fill the plan.
+    9. Never invent a calculation or tool operation to fill the plan.
 
     DEPENDENCY RULES:
 
@@ -189,8 +184,6 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
     - Examples demonstrate structure only.
     - Never copy tools, numbers, operations, or steps from examples
       unless explicitly required by the current user request.
-    - Generate the plan using only the current request and relevant
-      conversation history.
 
     PARTIALLY SUPPORTED REQUESTS:
 
@@ -198,8 +191,6 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
 
     - Include every requested operation in operations.
     - Mark each operation's supported field correctly.
-    - Create execution steps for every supported operation.
-    - Exclude unsupported operations from steps.
     - Add every unsupported operation's description to
       unsupported_operations.
     - Set unsupported=false because at least one operation is supported.
@@ -255,8 +246,6 @@ def generate_execution_plan(user_input, conversation_history, tool_result_histor
     CONSISTENCY RULES:
 
     - Every requested operation must appear in operations.
-    - Every supported operation must be represented by one or more
-      appropriate execution steps.
     - Unsupported operations must not have execution steps.
     - unsupported_operations must contain exactly the descriptions
       of operations marked supported=false.
@@ -293,21 +282,16 @@ def generate_final_response(user_input, plan, results, unsupported_operations):
 
     INSTRUCTIONS:
 
-    1. Explain the results clearly and naturally.
-    2. Report results only when they are present in execution_results.
-    3. Never invent, recalculate, or assume results.
-    4. If a tool execution failed, explain the failure using
-       the error information provided.
-    5. If some operations succeeded before another failed,
-       report the successful results too.
-    6. Clearly distinguish successful operations from failed ones.
-    7. Do not claim that planned operations were executed
-       if their results are missing.
-    8. If no operations were successfully executed,
-       do not report successful results.
-    9. Do not mention unsupported operations.
-       They will be reported separately by Python.
+    1. Explain execution results clearly and concisely.
+    2. Report only results present in execution_results. Never invent,
+    recalculate, or assume results.
+    3. Clearly distinguish successful, failed, and unexecuted operations.
+    4. Explain failures using the provided error information.
+    5. Report successful results even when other operations fail.
+    6. Do not claim an operation succeeded if its result is missing.
+    7. Do not mention unsupported operations; Python reports them separately.
 
+    Return a concise, natural-language response.
     Return a concise, natural-language response.
     """
 
@@ -320,7 +304,7 @@ def generate_final_response(user_input, plan, results, unsupported_operations):
             "LLM response generation failed. Using deterministic fallback."
         )
         content = generate_fallback_response(results)
-        
+
     response_parts = []
 
     if content.strip():
@@ -360,9 +344,6 @@ def correct_execution_plan(user_input, invalid_plan, validation_error):
 
     REBUILD THE PLAN FROM THE ORIGINAL USER REQUEST:
 
-    If the invalid plan contains malformed JSON, ignore its formatting
-    errors and reconstruct the complete plan from the original user request.
-
     1. Identify every explicitly requested operation.
     2. Include both supported and unsupported operations.
     3. Match each operation against the capabilities of AVAILABLE_TOOLS.
@@ -379,15 +360,13 @@ def correct_execution_plan(user_input, invalid_plan, validation_error):
 
     EXECUTION PLAN RULES:
 
-    - A request may require multiple tools and execution steps.
     - Use only available tools and their defined arguments.
-    - Every execution step must correspond to an explicitly requested operation.
-    - Do not omit supported operations because another operation is unsupported.
-    - Do not classify an operation as unsupported because its input values
-      might cause an execution error.
+    - Every step must correspond to an explicitly requested, supported operation.
+    - Include all supported operations, even when other operations are unsupported.
+    - Never invent operations to satisfy the request.
     - Addition, subtraction, multiplication, and division are supported.
-    - Division by zero is an execution error, NOT an unsupported operation.
-    - Never invent calculations, conversions, weather requests, or other operations.
+    - Division by zero is an execution error, not an unsupported operation.
+    - Invalid input values or execution errors do not make an operation unsupported.
 
     STEP STRUCTURE:
 
@@ -408,7 +387,6 @@ def correct_execution_plan(user_input, invalid_plan, validation_error):
     CONSISTENCY RULES:
 
     - Every requested operation must appear in operations.
-    - Every supported operation must have one or more execution steps.
     - Unsupported operations must not have execution steps.
     - unsupported_operations must contain exactly the descriptions
       of operations marked supported=false.
@@ -425,7 +403,7 @@ def correct_execution_plan(user_input, invalid_plan, validation_error):
 
     return parse_json_response(content)
 
-def review_execution_plan(user_input, plan):
+def review_execution_plan(user_input, plan, conversation_history, tool_result_history):
 
     prompt = f"""
     You are an execution-plan semantic reviewer.
@@ -433,6 +411,15 @@ def review_execution_plan(user_input, plan):
     Your job is to determine whether the generated execution plan
     accurately represents the original user request.
 
+    AVAILABLE TOOLS:
+    {json.dumps(AVAILABLE_TOOLS)}
+
+    CONVERSATION HISTORY:
+    {json.dumps(conversation_history)}
+
+    TOOL RESULT HISTORY:
+    {json.dumps(tool_result_history)}
+    
     ORIGINAL USER REQUEST:
     {user_input}
 
@@ -441,22 +428,24 @@ def review_execution_plan(user_input, plan):
 
     REVIEW CHECKS:
 
-    1. Every explicitly requested operation is represented.
-    2. No unrelated operations are introduced.
-    3. All numbers and operands are preserved.
-    4. Mathematical operators are correct.
-    5. Mathematical precedence and parentheses are respected.
-    6. Operations are ordered correctly.
-    7. Step dependencies reference the correct previous results.
-    8. Supported and unsupported operations are classified correctly.
-    9. Unsupported operations do not have execution steps.
+    1. Every requested operation is represented; no unrelated operations exist.
+    2. All numbers, operands, operators, mathematical precedence,
+    parentheses, and operation ordering are correct.
+    3. Step dependencies reference the correct results.
+    4. Supported and unsupported operations are classified correctly.
+    5. Unsupported operations have no execution steps.
+    6. For follow-up requests, use relevant conversation and tool-result
+    history to identify previous results.
+    7. A historical result may be used as a literal operand when it is
+    the actual recorded result. Do not require from_step references
+    for previous requests.
 
     IMPORTANT:
-    - Evaluate the plan against the original user request.
-    - Do not judge correctness based only on the operation descriptions.
-    - Inspect the actual execution steps and arguments.
+
+    - Evaluate the actual execution steps and arguments against the
+    original request and relevant history.
     - Do not correct or rewrite the plan.
-    - Do not assume that a structurally valid plan is semantically correct.
+    - Structural validity alone does not establish semantic correctness.
 
     OUTPUT FORMAT:
 
@@ -469,7 +458,7 @@ def review_execution_plan(user_input, plan):
 
     Return only valid JSON.
     """
-
+    logger.debug("Semantic reviewer prompt characters: %s", len(prompt))
     response = call_llm(prompt, json_mode=True)
     content = extract_response_text(response)
 

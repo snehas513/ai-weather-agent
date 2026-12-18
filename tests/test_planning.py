@@ -848,3 +848,67 @@ def test_generate_validated_plan_semantic_review_failure(
         )
 
     mock_correct.assert_not_called()
+
+@patch("planning.correct_execution_plan")
+@patch("planning.generate_execution_plan")
+@patch("planning.review_execution_plan")
+def test_generate_validated_plan_passes_history_to_semantic_reviewer(
+    mock_review,
+    mock_generate,
+    mock_correct
+):
+    follow_up = "Add 10 to the previous result"
+
+    previous_conversation = [
+        {"role": "user", "content": "Calculate 10 + 5 * 2"},
+        {"role": "assistant", "content": "The result is 20."}
+    ]
+
+    previous_tool_results = [
+        {"step_id": "step_2", "result": 20}
+    ]
+
+    follow_up_plan = {
+        "operations": [
+            {
+                "description": "Add 10 to the previous result",
+                "supported": True
+            }
+        ],
+        "steps": [
+            {
+                "id": "step_1",
+                "tool": "calculator",
+                "arguments": {
+                    "a": 20,
+                    "b": 10,
+                    "operation": "add"
+                }
+            }
+        ],
+        "unsupported": False,
+        "unsupported_operations": []
+    }
+
+    mock_generate.return_value = follow_up_plan
+    mock_review.return_value = {
+        "valid": True,
+        "reason": "The historical result is correctly used."
+    }
+
+    result = generate_validated_plan(
+        follow_up,
+        previous_conversation,
+        previous_tool_results
+    )
+
+    assert result["plan"] == follow_up_plan
+
+    mock_review.assert_called_once_with(
+        follow_up,
+        follow_up_plan,
+        previous_conversation,
+        previous_tool_results
+    )
+
+    mock_correct.assert_not_called()

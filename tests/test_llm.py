@@ -181,7 +181,7 @@ def test_review_execution_plan_valid_response(mock_call_llm):
         "unsupported_operations": []
     }
 
-    result = review_execution_plan(user_input, plan)
+    result = review_execution_plan(user_input, plan, [], [])
 
     assert result == {
         "valid": True,
@@ -229,7 +229,7 @@ def test_review_execution_plan_invalid_response(mock_call_llm):
         "unsupported_operations": []
     }
 
-    result = review_execution_plan(user_input, plan)
+    result = review_execution_plan(user_input, plan, [], [])
 
     assert result == {
         "valid": False,
@@ -273,6 +273,6 @@ def test_review_execution_plan_invalid_json(mock_call_llm):
     }
 
     with pytest.raises(SemanticReviewError):
-        review_execution_plan(user_input, plan)
+        review_execution_plan(user_input, plan, [], [])
 
 
