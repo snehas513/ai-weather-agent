@@ -5,7 +5,7 @@ from llm import call_llm, review_execution_plan
 from urllib.error import HTTPError
 import pytest
 
-from config import MAX_RETRIES
+from config import MAX_LLM_RETRIES
 from exceptions import PermanentToolError, TransientToolError, SemanticReviewError
 from urllib.error import URLError
 
@@ -53,8 +53,8 @@ def test_call_llm_http_500():
         with pytest.raises(TransientToolError):
             call_llm("Hello")
 
-    assert mock_urlopen.call_count == MAX_RETRIES + 1
-    assert mock_sleep.call_count == MAX_RETRIES
+    assert mock_urlopen.call_count == MAX_LLM_RETRIES + 1
+    assert mock_sleep.call_count == MAX_LLM_RETRIES
 
 def test_call_llm_connection_error():
     error = URLError("Connection refused")
@@ -65,8 +65,8 @@ def test_call_llm_connection_error():
         with pytest.raises(TransientToolError):
             call_llm("Hello")
 
-    assert mock_urlopen.call_count == MAX_RETRIES + 1
-    assert mock_sleep.call_count == MAX_RETRIES
+    assert mock_urlopen.call_count == MAX_LLM_RETRIES + 1
+    assert mock_sleep.call_count == MAX_LLM_RETRIES
 
 def test_call_llm_timeout():
     with patch(
@@ -77,8 +77,8 @@ def test_call_llm_timeout():
         with pytest.raises(TransientToolError):
             call_llm("Hello")
 
-    assert mock_urlopen.call_count == MAX_RETRIES + 1
-    assert mock_sleep.call_count == MAX_RETRIES
+    assert mock_urlopen.call_count == MAX_LLM_RETRIES + 1
+    assert mock_sleep.call_count == MAX_LLM_RETRIES
 
 def test_call_llm_invalid_json():
     mock_response = MagicMock()
@@ -93,8 +93,8 @@ def test_call_llm_invalid_json():
         with pytest.raises(TransientToolError):
             call_llm("Hello")
 
-    assert mock_urlopen.call_count == MAX_RETRIES + 1
-    assert mock_sleep.call_count == MAX_RETRIES
+    assert mock_urlopen.call_count == MAX_LLM_RETRIES + 1
+    assert mock_sleep.call_count == MAX_LLM_RETRIES
 
 def test_call_llm_retries_then_succeeds():
     error = HTTPError(
@@ -139,8 +139,8 @@ def test_call_llm_http_429_retry_exhausted():
         with pytest.raises(TransientToolError):
             call_llm("Hello")
 
-    assert mock_urlopen.call_count == MAX_RETRIES + 1
-    assert mock_sleep.call_count == MAX_RETRIES
+    assert mock_urlopen.call_count == MAX_LLM_RETRIES + 1
+    assert mock_sleep.call_count == MAX_LLM_RETRIES
 
 @patch("llm.call_llm")
 def test_review_execution_plan_valid_response(mock_call_llm):

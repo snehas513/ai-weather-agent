@@ -32,7 +32,9 @@ jobs:
           CIRCUIT_BREAKER_FAILURE_MODE=attempt
           CIRCUIT_BREAKER_FAILURE_THRESHOLD=3
           CIRCUIT_BREAKER_RECOVERY_TIMEOUT=30
-          MAX_RETRIES=0
+          MAX_LLM_RETRIES=2
+          MAX_PLAN_CORRECTIONS=2
+          MAX_STEP_RETRIES=2
           EOF
 
       - name: Build application image

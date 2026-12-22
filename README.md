@@ -370,7 +370,9 @@ The following environment variables configure the application:
 | `CIRCUIT_BREAKER_FAILURE_MODE` | `attempt` | Determines when circuit-breaker failures are counted. Accepts `attempt` or `execution`. |
 | `CIRCUIT_BREAKER_FAILURE_THRESHOLD` | `3` | Number of failures required to open the circuit |
 | `CIRCUIT_BREAKER_RECOVERY_TIMEOUT` | `30` | Time in seconds before an OPEN circuit transitions to HALF_OPEN |
-| `MAX_RETRIES` | `2` | Maximum number of retries for transient failures |
+| `MAX_LLM_RETRIES` | `2` | Maximum retries for transient LLM/API failures |
+| `MAX_PLAN_CORRECTIONS` | `2` | Maximum attempts to correct an invalid execution plan |
+| `MAX_STEP_RETRIES` | `2` | Maximum retries for transient tool execution failures |
 
 Example configuration:
 
@@ -379,7 +381,9 @@ GROQ_API_KEY=your_groq_api_key
 CIRCUIT_BREAKER_FAILURE_MODE=execution
 CIRCUIT_BREAKER_FAILURE_THRESHOLD=3
 CIRCUIT_BREAKER_RECOVERY_TIMEOUT=30
-MAX_RETRIES=2
+MAX_LLM_RETRIES=2
+MAX_PLAN_CORRECTIONS=2
+MAX_STEP_RETRIES=2
 ```
 
 Keep API keys private and do not commit them to version control.

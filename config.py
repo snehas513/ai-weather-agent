@@ -24,7 +24,9 @@ CIRCUIT_BREAKER_RECOVERY_TIMEOUT = get_int_env(
     "CIRCUIT_BREAKER_RECOVERY_TIMEOUT", 30
 )
 
-MAX_RETRIES = get_int_env("MAX_RETRIES", 2)
+MAX_LLM_RETRIES = get_int_env("MAX_LLM_RETRIES", 2)
+MAX_PLAN_CORRECTIONS = get_int_env("MAX_PLAN_CORRECTIONS", 2)
+MAX_STEP_RETRIES = get_int_env("MAX_STEP_RETRIES", 2)
 
 if CIRCUIT_BREAKER_FAILURE_MODE not in ("attempt", "execution"):
     raise ValueError(
@@ -37,8 +39,14 @@ if CIRCUIT_BREAKER_FAILURE_THRESHOLD <= 0:
 if CIRCUIT_BREAKER_RECOVERY_TIMEOUT <= 0:
     raise ValueError("CIRCUIT_BREAKER_RECOVERY_TIMEOUT must be greater than 0")
 
-if MAX_RETRIES < 0:
-    raise ValueError("MAX_RETRIES cannot be negative")
+if MAX_LLM_RETRIES < 0:
+    raise ValueError("MAX_LLM_RETRIES cannot be negative")
+
+if MAX_PLAN_CORRECTIONS < 0:
+    raise ValueError("MAX_PLAN_CORRECTIONS cannot be negative")
+
+if MAX_STEP_RETRIES < 0:
+    raise ValueError("MAX_STEP_RETRIES cannot be negative")
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
 

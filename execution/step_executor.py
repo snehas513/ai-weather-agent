@@ -4,7 +4,7 @@ import time
 
 from circuit_breaker import CircuitState
 from circuit_registry import circuit_breakers
-from config import CIRCUIT_BREAKER_FAILURE_MODE, MAX_RETRIES
+from config import CIRCUIT_BREAKER_FAILURE_MODE, MAX_STEP_RETRIES
 from exceptions import (
     TransientToolError,
     ExecutionTimeoutError,
@@ -44,7 +44,7 @@ def execute_step(step, results, deadline):
         breaker is not None and breaker.get_state() == CircuitState.HALF_OPEN
     )
 
-    for attempt in range(MAX_RETRIES + 1):
+    for attempt in range(MAX_STEP_RETRIES + 1):
 
         remaining = deadline - time.monotonic()
 
@@ -99,7 +99,7 @@ def execute_step(step, results, deadline):
                             "Circuit opened after reaching failure threshold."
                         ) from error
 
-            if attempt == MAX_RETRIES:
+            if attempt == MAX_STEP_RETRIES:
                 if breaker and CIRCUIT_BREAKER_FAILURE_MODE == "execution":
                     breaker.record_failure()
                 raise

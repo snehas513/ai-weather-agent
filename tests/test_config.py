@@ -3,26 +3,50 @@ from config import get_int_env
 import pytest
 import importlib
 
-def test_get_int_env_valid_value(monkeypatch):
-    monkeypatch.setenv("MAX_RETRIES", "5")
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "MAX_LLM_RETRIES",
+        "MAX_PLAN_CORRECTIONS",
+        "MAX_STEP_RETRIES",
+    ],
+)
+def test_get_int_env_valid_value(monkeypatch, setting):
+    monkeypatch.setenv(setting, "5")
 
-    result = get_int_env("MAX_RETRIES", 2)
+    result = get_int_env(setting, 2)
 
     assert result == 5
 
-def test_get_int_env_invalid_value(monkeypatch):
-    monkeypatch.setenv("MAX_RETRIES", "abc")
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "MAX_LLM_RETRIES",
+        "MAX_PLAN_CORRECTIONS",
+        "MAX_STEP_RETRIES",
+    ],
+)
+def test_get_int_env_invalid_value(monkeypatch, setting):
+    monkeypatch.setenv(setting, "abc")
 
     with pytest.raises(
         ValueError,
-        match="Invalid value for MAX_RETRIES"
+        match=f"Invalid value for {setting}"
     ):
-        get_int_env("MAX_RETRIES", 2)
+        get_int_env(setting, 2)
 
-def test_get_int_env_uses_default(monkeypatch):
-    monkeypatch.delenv("MAX_RETRIES", raising=False)
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "MAX_LLM_RETRIES",
+        "MAX_PLAN_CORRECTIONS",
+        "MAX_STEP_RETRIES",
+    ],
+)
+def test_get_int_env_uses_default(monkeypatch, setting):
+    monkeypatch.delenv(setting, raising=False)
 
-    result = get_int_env("MAX_RETRIES", 2)
+    result = get_int_env(setting, 2)
 
     assert result == 2
 
@@ -54,12 +78,19 @@ def test_invalid_circuit_breaker_recovery_timeout(monkeypatch):
     ):
         importlib.reload(config)
 
-
-def test_negative_max_retries(monkeypatch):
-    monkeypatch.setenv("MAX_RETRIES", "-1")
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "MAX_LLM_RETRIES",
+        "MAX_PLAN_CORRECTIONS",
+        "MAX_STEP_RETRIES",
+    ],
+)
+def test_negative_max_retries(monkeypatch, setting):
+    monkeypatch.setenv(setting, "-1")
 
     with pytest.raises(
         ValueError,
-        match="MAX_RETRIES cannot be negative"
+        match=f"{setting} cannot be negative"
     ):
         importlib.reload(config)

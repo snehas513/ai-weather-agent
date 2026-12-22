@@ -7,7 +7,7 @@ from llm import (
   review_execution_plan
 )
 
-from config import MAX_RETRIES
+from config import MAX_PLAN_CORRECTIONS
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +192,7 @@ def generate_validated_plan(user_input, conversation_history, tool_result_histor
     plan = None
     invalid_plan = None
 
-    for attempt in range(MAX_RETRIES + 1):
+    for attempt in range(MAX_PLAN_CORRECTIONS + 1):
 
         try:
             if attempt == 0:
@@ -237,7 +237,7 @@ def generate_validated_plan(user_input, conversation_history, tool_result_histor
             invalid_plan = plan if plan is not None else str(error)
             validation_error = error
 
-            if attempt == MAX_RETRIES:
+            if attempt == MAX_PLAN_CORRECTIONS:
                 raise
 
     raise ValueError("Unable to generate a valid execution plan")

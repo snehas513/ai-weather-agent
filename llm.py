@@ -4,7 +4,7 @@ import urllib.request
 from urllib.error import HTTPError, URLError
 import time
 
-from config import GROQ_API_KEY, MAX_RETRIES
+from config import GROQ_API_KEY, MAX_LLM_RETRIES
 from exceptions import TransientToolError, PermanentToolError, SemanticReviewError
 from schemas import weather_tool, calculator_tool, temperature_tool
 
@@ -49,7 +49,7 @@ def call_llm(prompt, json_mode=False):
         method="POST"
     )
 
-    for attempt in range(MAX_RETRIES + 1):
+    for attempt in range(MAX_LLM_RETRIES + 1):
         try:
             with urllib.request.urlopen(request, timeout=180) as response:
                 return json.loads(response.read())
@@ -83,14 +83,14 @@ def call_llm(prompt, json_mode=False):
             retry_delay = 2 ** (attempt + 1)
             transient_error = TransientToolError(str(error))
 
-        if attempt == MAX_RETRIES:
+        if attempt == MAX_LLM_RETRIES:
             logger.error("Groq API retries exhausted.")
             raise transient_error
 
         logger.warning(
             "Groq API transient failure. Retry %s/%s in %.2f seconds.",
             attempt + 1,
-            MAX_RETRIES,
+            MAX_LLM_RETRIES,
             retry_delay
         )
 

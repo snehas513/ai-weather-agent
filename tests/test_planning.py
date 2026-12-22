@@ -9,7 +9,7 @@ from planning import (
     validate_semantic_review,
     generate_validated_plan
 )
-from config import MAX_RETRIES
+from config import MAX_PLAN_CORRECTIONS
 from exceptions import SemanticReviewError
 
 
@@ -605,7 +605,7 @@ def test_generate_validated_plan_all_attempts_fail(
             TOOL_RESULT_HISTORY
         )
 
-    assert mock_correct.call_count == MAX_RETRIES
+    assert mock_correct.call_count == MAX_PLAN_CORRECTIONS
 
 @patch("planning.correct_execution_plan")
 @patch("planning.generate_execution_plan")
