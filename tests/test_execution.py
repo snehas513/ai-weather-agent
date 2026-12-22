@@ -303,20 +303,21 @@ def test_execute_step_weather_failure():
     mock_breaker.allow_request.return_value = True
     mock_breaker.record_failure.return_value = False
 
-    with patch("execution.step_executor.circuit_breakers", {
-        tool_name: mock_breaker
-    }):
-        with patch("execution.step_executor.get_weather_by_city",
-            side_effect=TransientToolError("Weather service unavailable")) as mock_weather:
+    with patch("execution.step_executor.CIRCUIT_BREAKER_FAILURE_MODE", "attempt"):
+        with patch("execution.step_executor.circuit_breakers", {
+            tool_name: mock_breaker
+        }):
+            with patch("execution.step_executor.get_weather_by_city",
+                side_effect=TransientToolError("Weather service unavailable")) as mock_weather:
 
-            with patch("execution.step_executor.time.sleep"):
-                with pytest.raises(TransientToolError):
-                    execute_step(step, results, deadline=time.monotonic() + 10)
+                with patch("execution.step_executor.time.sleep"):
+                    with pytest.raises(TransientToolError):
+                        execute_step(step, results, deadline=time.monotonic() + 10)
 
-            assert mock_weather.call_count == 3
+                assert mock_weather.call_count == 3
 
-        mock_breaker.allow_request.assert_called_once()
-        mock_breaker.record_failure.assert_called_once()
+            mock_breaker.allow_request.assert_called_once()
+            assert mock_breaker.record_failure.call_count == 3
             
 def test_execute_step_weather_retry_succeeds():
     step = {
@@ -342,7 +343,6 @@ def test_execute_step_weather_retry_succeeds():
     mock_breaker = MagicMock()
     mock_breaker.allow_request.return_value = True
     mock_breaker.record_failure.return_value = False
-    
     with patch("execution.step_executor.circuit_breakers", {
         tool_name: mock_breaker
     }):
