@@ -6,7 +6,7 @@ import pytest
 
 from graph import build_graph
 from exceptions import TransientToolError, SemanticReviewError
-
+from execution.step_executor import execute_step
 
 def create_initial_state(user_input):
     return {
@@ -219,39 +219,44 @@ def test_agent_final_response_failure():
     with patch("llm.call_llm") as mock_llm:
         with patch("tools.get_coordinates") as mock_coordinates:
             with patch("tools.get_weather") as mock_weather:
+                with patch(
+                    "execution.scheduler.execute_step",
+                    wraps=execute_step
+                ) as mock_execute:
 
-                mock_coordinates.return_value = {
-                    "success": True,
-                    "city": "Bengaluru",
-                    "latitude": 12.9716,
-                    "longitude": 77.5946
-                }
+                    mock_coordinates.return_value = {
+                        "success": True,
+                        "city": "Bengaluru",
+                        "latitude": 12.9716,
+                        "longitude": 77.5946
+                    }
 
-                mock_weather.return_value = {
-                    "success": True,
-                    "result": EXPECTED_WEATHER["result"]
-                }
+                    mock_weather.return_value = {
+                        "success": True,
+                        "result": EXPECTED_WEATHER["result"]
+                    }
 
-                mock_llm.side_effect = [
-                    groq_response(json.dumps(VALID_PLAN)),
-                    groq_response(json.dumps({
-                        "valid": True,
-                        "reason": "The plan correctly represents the request."
-                    })),
-                    RuntimeError("LLM response generation failed")
-                ]
+                    mock_llm.side_effect = [
+                        groq_response(json.dumps(VALID_PLAN)),
+                        groq_response(json.dumps({
+                            "valid": True,
+                            "reason": "The plan correctly represents the request."
+                        })),
+                        RuntimeError("LLM response generation failed")
+                    ]
 
-                agent = build_graph()
+                    agent = build_graph()
 
-                with pytest.raises(
-                    RuntimeError,
-                    match="LLM response generation failed"
-                ):
-                    agent.invoke(create_initial_state(USER_INPUT))
+                    with pytest.raises(
+                        RuntimeError,
+                        match="LLM response generation failed"
+                    ):
+                        agent.invoke(create_initial_state(USER_INPUT))
 
-                assert mock_coordinates.call_count == 1
-                assert mock_weather.call_count == 1
-                assert mock_llm.call_count == 3
+                    assert mock_llm.call_count == 3
+                    assert mock_execute.call_count == 1
+                    assert mock_coordinates.call_count == 1
+                    assert mock_weather.call_count == 1
 
 
 def test_agent_multiple_intents():
