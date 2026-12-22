@@ -1,0 +1,54 @@
+
+name: AI Weather Agent CI
+
+on:
+  push:
+    branches:
+      - langgraph
+  pull_request:
+    branches:
+      - langgraph
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create CI environment file
+        run: |
+          cat > .env <<'EOF'
+          GROQ_API_KEY=dummy-ci-key
+
+          POSTGRES_DB=weather_agent
+          POSTGRES_USER=venus
+          POSTGRES_PASSWORD=ci_password
+
+          DATABASE_URL=postgresql+psycopg://venus:ci_password@postgres:5432/weather_agent
+          TEST_DATABASE_URL=postgresql+psycopg://venus:ci_password@postgres:5432/weather_agent_test
+
+          CIRCUIT_BREAKER_FAILURE_MODE=attempt
+          CIRCUIT_BREAKER_FAILURE_THRESHOLD=3
+          CIRCUIT_BREAKER_RECOVERY_TIMEOUT=30
+          MAX_RETRIES=0
+          EOF
+
+      - name: Build application image
+        run: docker compose build app
+
+      - name: Start PostgreSQL
+        run: docker compose up -d --wait postgres
+
+      - name: Create test database
+        run: |
+          docker compose exec -T postgres \
+            createdb -U venus weather_agent_test
+
+      - name: Run automated tests
+        run: docker compose run --rm app pytest -q
+
+      - name: Stop containers
+        if: always()
+        run: docker compose down -v

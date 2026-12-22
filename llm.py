@@ -458,7 +458,6 @@ def review_execution_plan(user_input, plan, conversation_history, tool_result_hi
 
     Return only valid JSON.
     """
-    logger.debug("Semantic reviewer prompt characters: %s", len(prompt))
     response = call_llm(prompt, json_mode=True)
     content = extract_response_text(response)
 

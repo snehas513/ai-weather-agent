@@ -43,3 +43,7 @@ if MAX_RETRIES < 0:
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
 
 MAX_WORKERS = 4
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")

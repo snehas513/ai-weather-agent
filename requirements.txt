@@ -1,2 +1,5 @@
 langgraph
 python-dotenv
+sqlalchemy
+alembic
+psycopg[binary]
