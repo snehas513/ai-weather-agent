@@ -301,6 +301,7 @@ def test_execute_step_weather_failure():
 
     mock_breaker = MagicMock()
     mock_breaker.allow_request.return_value = True
+    mock_breaker.record_failure.return_value = False
 
     with patch("execution.step_executor.circuit_breakers", {
         tool_name: mock_breaker
@@ -340,7 +341,8 @@ def test_execute_step_weather_retry_succeeds():
 
     mock_breaker = MagicMock()
     mock_breaker.allow_request.return_value = True
-
+    mock_breaker.record_failure.return_value = False
+    
     with patch("execution.step_executor.circuit_breakers", {
         tool_name: mock_breaker
     }):
