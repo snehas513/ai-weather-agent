@@ -3,11 +3,9 @@ name: AI Weather Agent CI
 
 on:
   push:
-    branches:
-      - langgraph
   pull_request:
     branches:
-      - langgraph
+      - main
 
 jobs:
   test:
@@ -59,9 +57,11 @@ jobs:
         run: docker compose run --rm app pytest -q
 
       - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Push image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           docker tag ai-weather-agent-app:$IMAGE_TAG ghcr.io/${{ github.repository }}:$IMAGE_TAG
           docker push ghcr.io/${{ github.repository }}:$IMAGE_TAG
