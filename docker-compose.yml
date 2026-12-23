@@ -1,6 +1,7 @@
 
 services:
   app:
+    image: ai-weather-agent-app:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: Dockerfile
